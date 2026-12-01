@@ -684,6 +684,13 @@ __device__ __forceinline__ bool word_enabled(bool masked, unsigned f, bool ll, i
     return true;
 }
 
+// machine.rs bar_enabled: a masked $mb / $lmb write follows only the flag of the half
+// word holding the 12 bits (bits 111:96 for a word access, 79:64 for a long word).
+__device__ __forceinline__ bool bar_enabled_dev(unsigned f, bool ll, int wl) {
+    int h = (wl == 1) ? 1 : 3;
+    return ll ? ((f >> (3 - h / 2)) & 1) != 0 : ((f >> (3 - h)) & 1) != 0;
+}
+
 __device__ __forceinline__ unsigned merge_word(
     bool masked, unsigned f, bool ll, int i, unsigned old, unsigned v) {
     if (!masked || ll || i >= 2) return v;
@@ -717,7 +724,7 @@ __device__ __forceinline__ void alu_write_dst(
     if (d.kind == 4) {
         // $mb / $nb / $lmb / $lnb: the low 12 bits of the accessed word become the base
         // register. A long word access uses its low word (bus[1]), not bus[0].
-        if (masked && mf == 0) return;
+        if (masked && !bar_enabled_dev(mf, ll, (int)d.wl)) return;
         unsigned* bar = d.mem ? bar1 : bar0;
         bar[PRB(pe)] = bus[d.wl == 1 ? 0 : 1] & 0xfff;
         return;
@@ -739,6 +746,9 @@ __device__ __forceinline__ void alu_write_dst(
             p[a] = (masked && !ll && i < 2) ? merge_word(masked, mf, ll, i, p[a], bus[i]) : bus[i];
         }
     } else if (d.kind == 1) {
+        // machine.rs t_word_enabled: under a long word mask, a cycle whose flags are all 0
+        // writes neither long word of T.
+        if (masked && !ll && mf == 0) return;
         bool any = false;
         for (int i = 0; i < 4; ++i) any |= word_enabled(masked, mf, ll, i);
         if (!any) return;
@@ -1796,7 +1806,7 @@ __device__ __forceinline__ void write_pe_bus(
     const unsigned* bar0, const unsigned* bar1) {
     if (mem == 13) return;
     if (mem >= 10) {
-        if (kind != 0 && flags == 0) return;
+        if (kind != 0 && !bar_enabled_dev(flags, ll != 0, wl)) return;
         unsigned* bar = (unsigned*)((mem == 10) ? bar0 : bar1);
         bar[PRB(pe)] = bus[0] & 0xfff;
         return;
@@ -1813,6 +1823,7 @@ __device__ __forceinline__ void write_pe_bus(
         }
         return;
     }
+    if (mem == 6 && !ll && flags == 0) return;  // machine.rs t_word_enabled
     unsigned* p = (mem == 6) ? t : pick_mem(mem, lm0, lm1, grf0, grf1);
     int l = (mem == 6) ? 16 : mem_len(mem);
     int off = (mem == 6) ? c * 4
@@ -2313,7 +2324,8 @@ __device__ __forceinline__ void mat_read_elems(
     const AluSrc& s, Fmt f, int n, int pe, int c,
     unsigned* lm0, unsigned* lm1, unsigned* grf0, unsigned* grf1,
     unsigned* mauf, unsigned* aluf, unsigned* t, unsigned* mreadf, unsigned* lbf,
-    const unsigned* bar0, const unsigned* bar1, unsigned long long out[16]) {
+    const unsigned* bar0, const unsigned* bar1, unsigned long long out[16],
+    bool signed_zero = false) {
     unsigned bus[4];
     mau_read_bus(s, pe, c, lm0, lm1, grf0, grf1, mauf, aluf, t, mreadf, lbf,
                  bar0, bar1, bus);
@@ -2329,7 +2341,15 @@ __device__ __forceinline__ void mat_read_elems(
     mau_unpack(bus, (int)width(raw), n, v);
 #pragma unroll
     for (int i = 0; i < n; ++i) {
-        unsigned long long x = same_fmt(raw, f) ? v[i] : mau_encode(f, decode(raw, v[i]));
+        unsigned long long x;
+        if (same_fmt(raw, f)) {
+            x = v[i];
+        } else {
+            Val dv = decode(raw, v[i]);
+            // ?mwrite (machine.rs read_raw_elems): `e` keeps the sign of a zero.
+            x = (signed_zero && s.ext && dv.kind == 0 && dv.neg) ? 1ULL << (width(f) - 1)
+                                                                 : mau_encode(f, dv);
+        }
         if (s.neg) x ^= 1ULL << (width(f) - 1);
         out[i] = x;
     }
@@ -2370,9 +2390,10 @@ __device__ __forceinline__ bool hm_ext_round_up(int shift, unsigned a, unsigned 
 
 __device__ __forceinline__ Val bf_dot_dev(
     Fmt f, int bf_m, const unsigned long long* a, const unsigned long long* b, int n,
-    int* has_grid, int* grid) {
+    int* has_grid, int* grid, int* drop) {
     *has_grid = 0;
     *grid = 0;
+    *drop = 0x7fffffff;
     unsigned long long emax = exp_max(f);
     int bias = (int)((1LL << (f.exp_bits - 1)) - 1);
     unsigned long long mm = man_mask(f);
@@ -2394,7 +2415,11 @@ __device__ __forceinline__ Val bf_dot_dev(
         ? (int)f.mul_full_bits + bf_m
         : (f.mul_full_bits < 0 && f.exp_bits == 6) ? 2 * bf_m + 10 : 2 * bf_m;
     *has_grid = 1;
-    *grid = (int)ca + (int)cb - 2 * bias + 2 - low;
+    int ep = (int)ca + (int)cb - 2 * bias;
+    *grid = ep + 2 - low;
+    // float::bf_dot: the dot product is dropped when lead(c) - Ep >= 30 (h) or 57 (d).
+    if (f.exp_bits == 6) *drop = ep + 30;
+    else if (f.exp_bits == 11) *drop = ep + 57;
     // Terms are kept at their element index (no compaction), so every array
     // index is a constant after unrolling and nothing goes to local memory.
     bool valid[16];
@@ -2476,7 +2501,8 @@ __device__ __forceinline__ Val bf_dot_dev(
 
 // float::mat_fma: align the y element to the matrix adder grid and round once.
 __device__ __forceinline__ unsigned long long mat_fma_dev(
-    Fmt out, Val dot, int has_grid, int grid, Val c) {
+    Fmt out, Val dot, int has_grid, int grid, int drop, Val c) {
+    if (has_grid && c.kind == 2 && c.exp + 127 - (int)lz128(c.sig) >= drop) dot = {0, false, 0, 0};
     Val cc = has_grid ? align_c(c, grid) : c;
     return mau_encode(out, add_exact(dot, cc));
 }
@@ -2502,7 +2528,7 @@ __device__ __forceinline__ void mat_write_line_body(
         unsigned long long e[16];
         mat_read_elems(d.src, f, per_pe, mab * 4 + p, c,
                        lm0, lm1, grf0, grf1, mauf, aluf, t, mreadf, lbf,
-                       bar0, bar1, e);
+                       bar0, bar1, e, true);
         for (int i = 0; i < per_pe; ++i) elems[p * per_pe + i] = e[i];
     }
     int base = (mab * 2 + (int)d.side) * 16 * 8;
@@ -2519,8 +2545,9 @@ __device__ __forceinline__ void mat_write_line_body(
     int step = (d.prec == 3) ? 1 : 2;
     int nrows = two_rows ? 2 : 1;
     for (int k = 0; k < nrows; ++k) {
+        // The row of a two-row write is rounded down to even.
         int row = two_rows
-            ? (int)(((d.addr + 2 * (unsigned)c) % 16u) + (unsigned)k)
+            ? (int)((((d.addr & ~1u) + 2 * (unsigned)c) % 16u) + (unsigned)k)
             : (int)((d.addr + (unsigned)c) % (unsigned)rows);
         unsigned long long row_elems[16];
         if (two_rows) {
@@ -2621,8 +2648,9 @@ __device__ __forceinline__ void mat_mau_fmts(
     fy = (d.prec == 0) ? Fmt{11, 52, 36} : Fmt{8, 23, 18};
     fout = (d.prec == 3) ? Fmt{8, 23, 18} : fx;
     if (d.round) {
+        // machine.rs compute_mat: `r` rounds d to single and f, g, h to half.
         if (d.prec == 0) fout = {8, 23, 18};
-        else if (d.prec == 3) fout = {6, 9, -1};
+        else fout = {6, 9, -1};
     }
     nx = (d.prec == 0) ? 1 : (d.prec == 3) ? 4 : (d.prec == 2) ? 2 : 1;
     ny = (d.prec == 0) ? 1 : (d.prec == 3) ? 4 : 2;
@@ -2663,6 +2691,7 @@ __device__ __forceinline__ unsigned long long mat_mau_row(
     Val dot = {0, false, 0, 0};
     int has_grid = 0;
     int grid = 0;
+    int drop = 0x7fffffff;
     if (active) {
         unsigned long long arow[16];
         unsigned long long xv[16];
@@ -2687,11 +2716,11 @@ __device__ __forceinline__ unsigned long long mat_mau_row(
             }
         }
         int cols = (d.prec == 0) ? 4 : (d.prec == 1) ? 4 : (d.prec == 2) ? 8 : 16;
-        dot = bf_dot_dev(fx, bf_m, arow, xv, cols, &has_grid, &grid);
+        dot = bf_dot_dev(fx, bf_m, arow, xv, cols, &has_grid, &grid, &drop);
     }
     Val yval = {0, false, 0, 0};
     if (d.kind == 0) yval = decode(fy, yc[i]);
-    return mat_fma_dev(fout, dot, has_grid, grid, yval);
+    return mat_fma_dev(fout, dot, has_grid, grid, drop, yval);
 }
 
 // Writes one PE and cycle of a matrix MAU result from the MAB's rows `outc`.
@@ -2710,7 +2739,9 @@ __device__ __forceinline__ void mat_mau_store(
         bus[1] = (unsigned)outc[p];
     } else if (width(fout) == 16) {
         bus[0] = ((unsigned)outc[p * per_pe] << 16) | ((unsigned)outc[p * per_pe + 1] & 0xffff);
-        bus[1] = ((unsigned)outc[p * per_pe + 2] << 16) | ((unsigned)outc[p * per_pe + 3] & 0xffff);
+        if (per_pe >= 4) {
+            bus[1] = ((unsigned)outc[p * per_pe + 2] << 16) | ((unsigned)outc[p * per_pe + 3] & 0xffff);
+        }
     } else {
         for (int i = 0; i < per_pe && i < 4; ++i) bus[i] = (unsigned)outc[p * per_pe + i];
     }

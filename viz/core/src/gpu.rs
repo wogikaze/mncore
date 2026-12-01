@@ -14,7 +14,7 @@ mod jit;
 mod program;
 pub use jit::{JitProgram, Timeline, TimelineOp};
 pub use program::{
-    lower_program, GpuOp, GpuProgram, LoweredProgram, PROGRAM_BLOCKS, PROGRAM_FLAG_BARRIER,
+    implied_mread_op, lower_program, GpuOp, GpuProgram, LoweredProgram, PROGRAM_BLOCKS, PROGRAM_FLAG_BARRIER,
     PROGRAM_KIND_NAMES, PROGRAM_THREADS,
 };
 
@@ -3756,7 +3756,16 @@ impl Gpu {
         )
     }
 
-    /// Clears mreadf, matching a CPU step without a matrix read.
+    /// Runs the `?mread` that a forwarding step without one performs on `$mreadf`
+    /// (machine.rs `implied_mread`).
+    pub fn implied_mread(&self, state: &GpuState, exprs: &[Expr], mask: &MaskState) -> Result<(), String> {
+        match implied_mread_op(exprs, mask)? {
+            GpuOp::MatRead(l, u) => self.run_mat_read_line_with(state, &l, u),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Clears mreadf.
     pub fn clear_mreadf(&self, state: &GpuState) -> Result<(), String> {
         let mut mreadf = state.mreadf;
         let mut args = [&mut mreadf as *mut u64 as *mut c_void];

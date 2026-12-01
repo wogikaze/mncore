@@ -41,7 +41,7 @@ pub enum GpuOp {
 /// the source (nops included), which is what words/s rates count.
 pub struct LoweredProgram {
     pub ops: Vec<GpuOp>,
-    /// Source line number of every operation (0 for the final mreadf clear).
+    /// Source line number of every operation (0 for the final implied `?mread`).
     pub op_lines: Vec<usize>,
     /// `r <group> <addr> ...` records: DRAM contents to upload before the run.
     pub dram_init: Vec<(usize, u64, Vec<u64>)>,
@@ -85,6 +85,55 @@ fn writes_omr(e: &Expr) -> bool {
     e.dsts.iter().any(|d| matches!(d, Operand::Omr { .. }))
 }
 
+/// Whether an expression applies a mask register entry (`/$imr<n>`, a zero flush with one, or
+/// a multi-line mask directive with one).
+fn uses_mask_registers(e: &Expr, mask: &MaskState) -> bool {
+    let entry = |s: &Option<MaskSel>| {
+        matches!(s, Some(MaskSel { source: MaskSource::Entry(n), .. }) if (1..=15).contains(n))
+    };
+    entry(&e.flush)
+        || (1..=15).contains(&mask.entry) && !e.dsts.is_empty()
+        || e.dsts.iter().any(|d| match d {
+            Operand::Mem { mask, .. } | Operand::Bar { mask, .. } | Operand::Omr { mask, .. } => {
+                entry(mask)
+            }
+            _ => false,
+        })
+}
+
+/// The step's expressions with the mask register destinations last. The kernels write the
+/// destinations of an expression in order, cycle by cycle, and a mask register written in a
+/// step must not reach the masks of that step (machine.rs `Pe::write_mask`); each cycle only
+/// uses its own four flags, so writing them last in the cycle is enough.
+fn omr_destinations_last(exprs: &[Expr]) -> Vec<Expr> {
+    exprs
+        .iter()
+        .map(|e| {
+            let mut e = e.clone();
+            e.dsts.sort_by_key(|d| matches!(d, Operand::Omr { .. }));
+            e
+        })
+        .collect()
+}
+
+/// The `?mread` a step without one performs on `$mreadf` (machine.rs `implied_mread`).
+pub fn implied_mread_op(exprs: &[Expr], mask: &MaskState) -> Result<GpuOp, String> {
+    let (prec, side) = crate::machine::implied_mread_source(exprs);
+    let (p, l) = match prec {
+        Prec::D => ("d", "l"),
+        Prec::F => ("f", "l"),
+        Prec::G => ("g", "l"),
+        _ => ("h", "ll"),
+    };
+    let text = format!("{p}mread ${l}{}0 $nowrite", if side == 1 { "y" } else { "x" });
+    let lines = crate::vsm::parse(&text).map_err(|e| format!("{text}: {e:?}"))?;
+    let Some((_, Line::Pe(exprs))) = lines.first() else {
+        return Err(format!("{text}: not a PE line"));
+    };
+    let l = mat_read_line_from_expr(&exprs[0], *mask).ok_or(format!("{text}: no GPU descriptor"))?;
+    Ok(GpuOp::MatRead(l, true))
+}
+
 fn fwd_written_by(expr: &Expr) -> Option<usize> {
     match &expr.op {
         Op::Mau { .. } => Some(0),
@@ -98,7 +147,7 @@ fn fwd_written_by(expr: &Expr) -> Option<usize> {
 /// Orders one step's expressions so that forwarding reads see the previous
 /// step's value (reader before writer) while `$lbi` reads see the current
 /// step's PE-to-L1BM writes (writer before reader).
-fn order_step(exprs: &[Expr]) -> Vec<&Expr> {
+fn order_step<'a>(exprs: &'a [Expr], mask: &MaskState) -> Vec<&'a Expr> {
     let n = exprs.len();
     let mut edge = vec![vec![false; n]; n];
     let writes: Vec<Option<usize>> = exprs.iter().map(fwd_written_by).collect();
@@ -122,7 +171,10 @@ fn order_step(exprs: &[Expr]) -> Vec<&Expr> {
         // An L1BM-to-PE transfer applies the mask registers as they were before the
         // step (machine.rs writes these transfers first; see tests/mask_reference.rs),
         // so it runs before any expression of the step that writes a mask register.
-        if is_l1_to_pe(&exprs[i]) {
+        // Likewise every expression that applies a mask register runs before the other
+        // expressions of the step that write one (a mask register written in a step is used
+        // from the next step on, SDM 3.6.2).
+        if is_l1_to_pe(&exprs[i]) || uses_mask_registers(&exprs[i], mask) {
             for j in 0..n {
                 if i != j && writes_omr(&exprs[j]) && !is_l1_to_pe(&exprs[j]) {
                     edge[i][j] = true;
@@ -160,7 +212,10 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
     let mut scratch_longs = 1u64;
     let mut indirect = false;
     let mut fwd_enabled = [false; 4];
-    let mut clear_mreadf_at_end = false;
+    // The implied `?mread` of the last forwarding step without one (see implied_mread_op). Its
+    // result can only be seen by a later step that reads `$mreadf` and by the final state, so
+    // it is emitted just before such a step or at the end.
+    let mut pending_mread: Option<GpuOp> = None;
     for (lineno, line) in program {
         words += u64::from(line.words());
         match line {
@@ -211,8 +266,18 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                         }
                     }
                 }
+                let reads_mreadf = exprs.iter().any(|e| {
+                    e.srcs.iter().any(|s| matches!(s, Operand::Forward { kind: FwdKind::Mreadf, .. }))
+                });
+                if reads_mreadf {
+                    if let Some(op) = pending_mread.take() {
+                        ops.push(op);
+                        op_lines.push(*lineno);
+                    }
+                }
+                let ordered = omr_destinations_last(exprs);
                 let mut fwd_written = [false; 4];
-                for expr in order_step(exprs) {
+                for expr in order_step(&ordered, &mask) {
                     if matches!(expr.op, Op::Noforward | Op::Wait(_)) {
                         continue;
                     }
@@ -248,20 +313,21 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                     ops.push(op);
                     op_lines.push(*lineno);
                 }
-                fwd_enabled = if update_forward { fwd_written } else { [false; 4] };
-                // CPU steps without a matrix read expose zero on mreadf. A
-                // step can only read mreadf right after a matrix read wrote it
-                // (fwd_enabled), so intermediate clears are never observed;
-                // only the final state needs the last one (pushed below).
+                // noforward keeps every forwarding register, and with it whether it can be
+                // read (machine.rs leaves fwd_error alone).
                 if update_forward {
-                    clear_mreadf_at_end = !has_mread;
+                    // Every forwarding step writes $mreadf, with an implied read when it has
+                    // no ?mread.
+                    fwd_written[fwd_index(FwdKind::Mreadf)] = true;
+                    pending_mread = if has_mread { None } else { Some(implied_mread_op(exprs, &mask)?) };
+                    fwd_enabled = fwd_written;
                 }
             }
             other => return Err(format!("line {lineno}: unsupported line {other:?}")),
         }
     }
-    if clear_mreadf_at_end {
-        ops.push(GpuOp::ClearMreadf);
+    if let Some(op) = pending_mread {
+        ops.push(op);
         op_lines.push(0);
     }
     if indirect {

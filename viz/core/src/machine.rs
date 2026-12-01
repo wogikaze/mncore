@@ -805,23 +805,7 @@ impl Machine {
     /// `fvpassa` like `fmread $ly0` and `hmwrite ... $lx2` like `hmread $lly0`
     /// (tests/matrix_reference.rs).
     fn implied_mread(&mut self, exprs: &[Expr]) {
-        let mut prec = Prec::D;
-        let mut side = 1;
-        for e in exprs {
-            match (&e.op, e.srcs.first(), e.dsts.first()) {
-                (Op::MatWrite { prec: p }, _, Some(Operand::Mat { y, .. }))
-                | (Op::Mau { prec: p, matrix: true, .. }, Some(Operand::Mat { y, .. }), _) => {
-                    prec = *p;
-                    side = (!*y) as usize;
-                    break;
-                }
-                (Op::Mau { prec: p, matrix: false, .. }, _, _) => prec = *p,
-                _ => {}
-            }
-        }
-        if !matches!(prec, Prec::D | Prec::F | Prec::G | Prec::H) {
-            prec = Prec::D;
-        }
+        let (prec, side) = implied_mread_source(exprs);
         let Machine { pes, mats, .. } = self;
         pes.par_iter_mut().enumerate().for_each(|(pe, p)| {
             for c in 0..4 {
@@ -3161,6 +3145,27 @@ fn run_fast_pe<M: MemWrite>(
     }
     p.commit_mask();
     Ok(())
+}
+
+/// The transposed read (precision, face: 0 X, 1 Y; always column 0) that a step without
+/// `?mread` performs (see `Machine::implied_mread`).
+pub(crate) fn implied_mread_source(exprs: &[Expr]) -> (Prec, usize) {
+    let mut prec = Prec::D;
+    for e in exprs {
+        match (&e.op, e.srcs.first(), e.dsts.first()) {
+            (Op::MatWrite { prec: p }, _, Some(Operand::Mat { y, .. }))
+            | (Op::Mau { prec: p, matrix: true, .. }, Some(Operand::Mat { y, .. }), _) => {
+                return (*p, (!*y) as usize);
+            }
+            (Op::Mau { prec: p, matrix: false, .. }, _, _)
+                if matches!(p, Prec::D | Prec::F | Prec::G | Prec::H) =>
+            {
+                prec = *p
+            }
+            _ => {}
+        }
+    }
+    (prec, 1)
 }
 
 /// The bus a transposed read of the matrix register (`?mread` of `prec` at column `addr` of
