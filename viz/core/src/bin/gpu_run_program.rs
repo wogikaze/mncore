@@ -5,7 +5,7 @@
 //! `program` (default) runs the whole program as one interpreter launch;
 //! `lines` launches one kernel per operation (`GPU_PROFILE=1` times them).
 //!
-//! `d set` lines seed the initial PE memories and L1BM on both sides (the CPU model applies them,
+//! `d set` lines seed the initial PE memories, T, L1BM and L2BM on both sides (the CPU model applies them,
 //! and the GPU starts from the state they leave); `d get` lines are ignored on the GPU. The
 //! programs of tests/float_reference run this way.
 
@@ -88,7 +88,11 @@ fn main() {
     gpu.upload_mats(&state, &vec![0u32; MAT_WORDS]).expect("mats");
     let l1bm: Vec<u64> = init.m.blocks.l1bm.iter().flatten().copied().collect();
     gpu.upload_l1bm(&state, &l1bm).expect("l1");
-    gpu.upload_l2bm(&state, &vec![0u64; L2BS * L2BM_LONGS]).expect("l2");
+    let l2bm: Vec<u64> = init.m.blocks.l2bm.iter().flatten().copied().collect();
+    assert_eq!(l2bm.len(), L2BS * L2BM_LONGS);
+    gpu.upload_l2bm(&state, &l2bm).expect("l2");
+    let t: Vec<u32> = init.m.pes.iter().flat_map(|p| p.t).collect();
+    gpu.upload_t(&state, &t).expect("t");
     if dram_longs > 0 {
         let pdm = vec![0u64; (mncore_sim::mv::GROUPS as u64 * mncore_sim::mv::PDM_LONGS) as usize];
         gpu.upload_pdm(&state, &pdm).expect("pdm");
