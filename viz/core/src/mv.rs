@@ -268,10 +268,11 @@ impl OffChip {
     ///
     /// DRAM indirect mode (SDM 3.5.6) maps the chunks independently of the basic
     /// mode. Chunk `i` uses DAR entry
-    /// `(M + i / N) % 1024` and the long-word address `16 * (DAR[entry] + i % N)`;
-    /// without `nd` (`N` infinite) it uses `DAR[(M + i) % 1024]` and offset 0.
-    /// With no `nd` the address word is selected by `M + i` exactly as in SDM
-    /// 3.5.6. The measured official emulator uses 16 long words per address word
+    /// `(M + i / N) % 1024` and the long-word address `16 * (DAR[entry] + i % N)`.
+    /// Without `nd`, `N` is infinite: every chunk uses `DAR[M]` and the offset `i`,
+    /// so the address is `16 * (DAR[M] + i)`. SDM 3.5.6 reads as `DAR[M + i]`, but
+    /// the official emulator keeps entry `M` (measured with `mvp`, `mvb` and DAR
+    /// entries far apart). The measured official emulator uses 16 long words per address word
     /// (the SDM text's "6 long words" is inconsistent with its own example and
     /// with the emulator).
     pub fn exec(&mut self, b: &mut Blocks, mv: &Mv) -> Result<(), ExecError> {
@@ -310,7 +311,7 @@ impl OffChip {
             }
             let (entry, off) = match nd {
                 Some(n) => ((addr + chunk / n) % crate::blocks::DAR_ENTRIES as u64, chunk % n),
-                None => ((addr + chunk) % crate::blocks::DAR_ENTRIES as u64, 0),
+                None => (addr % crate::blocks::DAR_ENTRIES as u64, chunk),
             };
             let word = (b.dar[g][entry as usize] as u64 + off) & 0xffff_ffff;
             Loc::Dram(g, (word.wrapping_mul(16) + k) % DRAM_LONGS)
@@ -583,18 +584,20 @@ mod tests {
                 );
             }
         }
-        // Without nd each chunk uses the next DAR entry.
+        // Without nd every chunk uses DAR[M] and the chunk number as the offset.
         let mut b = Blocks::default();
         let mut off = OffChip::default();
         b.dar[1][5] = 7;
-        b.dar[1][6] = 9;
+        b.dar[1][6] = 100;
         for i in 0..128 {
             off.pdm[1].set(i, 0x2000 + i);
         }
         let mv = parse("mvp/n128 $p0@1 $di5@1").unwrap();
         off.exec(&mut b, &mv).unwrap();
-        assert_eq!(off.dram[1].get(16 * 7), 0x2000);
-        assert_eq!(off.dram[1].get(16 * 9), 0x2010);
+        for chunk in 0..8 {
+            assert_eq!(off.dram[1].get(16 * (7 + chunk)), 0x2000 + 16 * chunk);
+        }
+        assert_eq!(off.dram[1].get(16 * 100), 0);
     }
 
     /// The transfers that spread 64-long-word blocks over the groups walk each group's DRAM

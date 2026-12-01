@@ -193,17 +193,16 @@ __device__ __forceinline__ unsigned long long mv_reduce8(
 
 // DRAM address of one 16-long-word indirect chunk (SDM 3.5.6, measured
 // against the official emulator). The address word covers 16 long words, and
-// chunk i of a transfer uses DAR[(M + i/N) % 1024] + i % N; without `nd` each
-// chunk advances the DAR entry. `nd` is the same for both DRAM operands.
+// chunk i of a transfer uses DAR[(M + i/N) % 1024] + i % N; without `nd` N is
+// infinite (DAR[M] + i). `nd` is the same for both DRAM operands.
 #define MV_DRAM_LONGS 536870912ULL
 
 __device__ __forceinline__ unsigned long long mv_dram_addr(
     const unsigned* dar, int group, unsigned long long m, int indirect,
     unsigned long long nd, unsigned long long chunk, unsigned long long k) {
     if (!indirect) return m + 16 * chunk + k;
-    unsigned long long entry = nd ? ((m + chunk / nd) % 1024ULL)
-                                  : ((m + chunk) % 1024ULL);
-    unsigned long long off = nd ? (chunk % nd) : 0ULL;
+    unsigned long long entry = nd ? ((m + chunk / nd) % 1024ULL) : (m % 1024ULL);
+    unsigned long long off = nd ? (chunk % nd) : chunk;
     unsigned long long word =
         ((unsigned long long)dar[group * 1024 + entry] + off) & 0xffffffffULL;
     return (word * 16ULL + k) % MV_DRAM_LONGS;
