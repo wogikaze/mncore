@@ -21,7 +21,7 @@ use mncore_sim::blocks::{
 };
 use mncore_sim::gpu::{
     alu_line_from_expr, bfn_line_from_expr_state, l1_read_line_from_expr,
-    l1_write_line_from_expr, l2_line_from_expr, l2_reduce_line_from_expr, turnaround_zero_line,
+    l1_write_line_from_expr, l2_line_from_expr, l2_reduce_line_from_expr, turnaround_zero_line, DarsRun,
     mat_mau_line_from_expr, mat_read_line_from_expr, mat_write_line_from_expr,
     mau_line_from_expr, mv_line_from_mv, Gpu, MAT_WORDS,
 };
@@ -398,6 +398,17 @@ fn section_l2_dar() -> Section {
         s.raw(format!("l2bmdars $lc{src}@.{l2b} $dar{dar};l2bmdarw"));
         s.raw("l2bmdarw".into());
     }
+    // Consecutive l2bmdars words: the later ones keep the DAR addresses and the L2B of the
+    // first (an m word does not end the run, a nop does).
+    s.raw("l2bmdars $lc0@.0 $dar600;l2bmdarw".into());
+    s.raw("l2bmdars $lc256@.1 $dar700;l2bmdarw".into());
+    s.raw("l2bmdars $lc512@.1 $dar800".into());
+    s.raw("l2bmdarw".into());
+    s.raw("l2bmdars $lc768@.1 $dar640;l2bmdarw".into());
+    s.raw("mvp/n64 $p0@0 $p64@0".into());
+    s.raw("l2bmdars $lc1024@.0 $dar650;l2bmdarw".into());
+    s.raw("nop".into());
+    s.raw("l2bmdars $lc1280@.0 $dar660;l2bmdarw".into());
     // l2bmdarw may be issued together with any other L2BM expression.
     let src = a.l2(64, 64);
     let dst = a.l1(64, 16);
@@ -628,9 +639,10 @@ fn section_control() -> Section {
 
 fn run_gpu(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, lines: &[(usize, Line)]) -> Result<(), String> {
     let mut mask = MaskState::default();
+    let mut dars_run = DarsRun::default();
     for (lineno, line) in lines {
         match line {
-            Line::Nop { .. } => {}
+            Line::Nop { .. } => dars_run.end(),
             Line::MaskDirective { wl, targets, entry } => {
                 mask = MaskState {
                     wl: *wl,
@@ -645,6 +657,7 @@ fn run_gpu(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, lines: &[(usize, Line)]
             }
             Line::Pe(exprs) => {
                 mncore_sim::issue::check(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
+                dars_run.step(exprs);
                 let wait = exprs.iter().any(|e| matches!(e.op, Op::Wait(_)));
                 if wait {
                     if exprs.len() < 2 {
@@ -668,7 +681,8 @@ fn run_gpu(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, lines: &[(usize, Line)]
                         gpu.run_l1_read_line(state, &line)?;
                     } else if let Some(line) = l1_write_line_from_expr(expr) {
                         gpu.run_l1_write_line_with(state, &line, update_forward)?;
-                    } else if let Some(line) = l2_line_from_expr(expr) {
+                    } else if let Some(mut line) = l2_line_from_expr(expr) {
+                        dars_run.apply(&mut line);
                         gpu.run_l2_line(state, &line)?;
                     } else if let Some(line) = l2_reduce_line_from_expr(expr) {
                         gpu.run_l2_reduce_line(state, &line)?;

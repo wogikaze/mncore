@@ -577,6 +577,9 @@ impl Machine {
 
     /// Executes one PE statement.
     pub fn step(&mut self, exprs: &[Expr]) -> Result<(), ExecError> {
+        if !exprs.iter().any(|e| matches!(e.op, Op::L2(crate::blockop::L2Op::Dars))) {
+            self.blocks.dars_run = None;
+        }
         if self.topo.lm < Topology::FULL.lm || self.topo.grf < Topology::FULL.grf {
             self.check_pe_ranges(exprs)?;
         }

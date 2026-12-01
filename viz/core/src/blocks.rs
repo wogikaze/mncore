@@ -45,6 +45,9 @@ pub struct Blocks {
     pub darw_addr: usize,
     /// Next DAR buffer entry read by `l2bmdarw` (`MEM.darbuf_read_addr`).
     pub darbuf_read_addr: usize,
+    /// L2B number of the first word of the current run of consecutive `l2bmdars` words, if the
+    /// previous j word had one (see `l2_dar`).
+    pub dars_run: Option<usize>,
     topo: Topology,
 }
 
@@ -64,6 +67,7 @@ impl Blocks {
             darbuf: vec![[0; DARBUF_ENTRIES]; crate::mv::GROUPS],
             darw_addr: 0,
             darbuf_read_addr: 0,
+            dars_run: None,
             topo,
         }
     }
@@ -484,6 +488,12 @@ impl Blocks {
     /// DAR buffer. It also sets the DAR write address from `$dar<addr>` and
     /// resets the DAR buffer read address. `l2bmdarw` then copies four address
     /// words per group from the buffer into DAR.
+    ///
+    /// In a run of consecutive j words with `l2bmdars` (m words do not end a run, every other
+    /// j word does, nop included), only the first word sets the DAR write address, resets the
+    /// DAR buffer read address and chooses the L2B; the later words only refill the DAR buffer
+    /// from their L2BM address, still from the first word's L2B. Measured with the official
+    /// emulator; SDM 3.6.7.10 does not describe it.
     fn l2_dar(&mut self, e: &Expr, op: L2Op) -> Result<(), ExecError> {
         match op {
             L2Op::Dars => {
@@ -506,6 +516,8 @@ impl Blocks {
                 if l2b >= 2 {
                     return Err(ExecError::Unsupported(format!("l2bmdars L2B number {l2b}")));
                 }
+                let first = self.dars_run.is_none();
+                let l2b = *self.dars_run.get_or_insert(l2b);
                 for cycle in 0..4 {
                     // Only groups with an L2B have DAR; an L2B that does not exist reads as zero.
                     for group in (0..crate::mv::GROUPS).filter(|&g| !self.topo.group_absent(g)) {
@@ -521,8 +533,10 @@ impl Blocks {
                         }
                     }
                 }
-                self.darw_addr = dar;
-                self.darbuf_read_addr = 0;
+                if first {
+                    self.darw_addr = dar;
+                    self.darbuf_read_addr = 0;
+                }
             }
             L2Op::Darw => {
                 for _ in 0..4 {

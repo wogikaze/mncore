@@ -1544,6 +1544,40 @@ pub struct L2Line {
     pub l2b: u8,
 }
 
+/// Tracks runs of consecutive `l2bmdars` words (`Blocks::l2_dar`): in a later word of a run
+/// the official emulator keeps the DAR write address, the DAR buffer read address and the L2B
+/// of the first word. m words keep a run, every other j word ends it. Call `step` for every PE
+/// line (before its expressions), `end` for every nop line, and `apply` to every `L2Line`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DarsRun(Option<u8>);
+
+impl DarsRun {
+    pub fn step(&mut self, exprs: &[Expr]) {
+        if !exprs.iter().any(|e| matches!(e.op, Op::L2(L2Op::Dars))) {
+            self.0 = None;
+        }
+    }
+
+    pub fn end(&mut self) {
+        self.0 = None;
+    }
+
+    /// Turns an `l2bmdars` line after the first of a run into one that keeps the DAR addresses
+    /// (`a1` = `u32::MAX`, see `l2_line_body`) and reads the first word's L2B.
+    pub fn apply(&mut self, l: &mut L2Line) {
+        if l.op != 5 {
+            return;
+        }
+        match self.0 {
+            Some(first) => {
+                l.l2b = first;
+                l.a1 = u32::MAX;
+            }
+            None => self.0 = Some(l.l2b),
+        }
+    }
+}
+
 pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
     let Op::L2(op) = &expr.op else {
         return None;

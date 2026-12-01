@@ -76,7 +76,8 @@ impl Sim {
                 crate::issue::check(exprs).map_err(ExecError::Assembly)?;
                 self.m.step(exprs)?
             }
-            Line::Nop { .. } => {}
+            // A nop word ends a run of consecutive `l2bmdars` words (`Blocks::l2_dar`).
+            Line::Nop { .. } => self.m.blocks.dars_run = None,
             Line::MaskDirective { wl, targets, entry } => {
                 self.m.mask_state = MaskState { wl: *wl, targets: *targets, entry: *entry };
             }

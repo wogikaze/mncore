@@ -161,10 +161,11 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
     let mut indirect = false;
     let mut fwd_enabled = [false; 4];
     let mut clear_mreadf_at_end = false;
+    let mut dars_run = DarsRun::default();
     for (lineno, line) in program {
         words += u64::from(line.words());
         match line {
-            Line::Nop { .. } => {}
+            Line::Nop { .. } => dars_run.end(),
             // DRAM records are initial contents (the driver uploads them) and `d get`
             // reads state after the run; neither is an instruction.
             Line::DramSet { group, addr, payload } => {
@@ -211,6 +212,7 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                         }
                     }
                 }
+                dars_run.step(exprs);
                 let mut fwd_written = [false; 4];
                 for expr in order_step(exprs) {
                     if matches!(expr.op, Op::Noforward | Op::Wait(_)) {
@@ -229,7 +231,8 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                         GpuOp::L1Read(l)
                     } else if let Some(l) = l1_write_line_from_expr(expr) {
                         GpuOp::L1Write(l, update_forward)
-                    } else if let Some(l) = l2_line_from_expr(expr) {
+                    } else if let Some(mut l) = l2_line_from_expr(expr) {
+                        dars_run.apply(&mut l);
                         GpuOp::L2(l)
                     } else if let Some(l) = l2_reduce_line_from_expr(expr) {
                         GpuOp::L2Red(l)
