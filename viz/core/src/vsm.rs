@@ -771,7 +771,18 @@ fn parse_imm(lit: &str) -> Result<u32, String> {
         }
         "h" => {
             let v: f32 = parse_c_float(body).ok_or_else(|| format!("bad float `{body}`"))?;
-            let h = crate::float::encode(crate::float::HALF, crate::float::decode(crate::float::SINGLE, v.to_bits() as u64)) as u32;
+            // assemble3 parses a single and rounds it to half with the ALU `r` rule: no flush,
+            // 1e10 gives 0x7e54, 1e-12 gives 0x0033, -0.0 gives 0x8000. A subnormal single is
+            // normalized first (its exponent field stays 0): 1e-38 gives 0x0167, 1e-40 0x002e.
+            let mut bits = v.to_bits();
+            if bits & 0x7f80_0000 == 0 && bits & 0x7f_ffff != 0 {
+                let mut m = bits & 0x7f_ffff;
+                while m & 0x80_0000 == 0 {
+                    m <<= 1;
+                }
+                bits = (bits & 0x8000_0000) | (m & 0x7f_ffff);
+            }
+            let h = crate::float::round_single_to_half(bits as u64) as u32;
             Ok((h << 16) | h)
         }
         "i" | "ui" | "s" | "us" => {

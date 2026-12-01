@@ -98,3 +98,26 @@ fn alu_rounding_needs_a_half_word_precision() {
         run(&format!("{line}\n"));
     }
 }
+
+/// `imm h"..."` rounds the parsed single to half like the ALU `r` option, after normalizing a
+/// subnormal single (values printed by the official emulator for assemble3's words).
+#[test]
+fn half_immediates_round_like_the_alu_r_option() {
+    for (lit, half) in [
+        ("1e10", 0x7e54u64),
+        ("-1e10", 0xfe54),
+        ("1e30", 0x7f28),
+        ("-0.0", 0x8000),
+        ("1e-12", 0x0033),
+        ("-1e-12", 0x8033),
+        ("1e-38", 0x0167),
+        ("1e-39", 0x00b9),
+        ("1e-40", 0x002e),
+        ("1e-45", 0x0000),
+        ("inf", 0x7e00),
+        ("1.0", 0x3e00),
+    ] {
+        let sim = run(&format!("imm h\"{lit}\" $lln0\nnop/3\nd get $ln0n0c0b0m0p0 1\n"));
+        assert_eq!(lm1(&sim, 0), half * 0x0001_0001_0001_0001, "{lit}");
+    }
+}
