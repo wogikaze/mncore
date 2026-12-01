@@ -40,3 +40,42 @@ fn l1_write_order_cases() -> Vec<Case> {
 fn l1bm_write_order_matches_recorded_official_output() {
     check("l1bm_write_order_reference", &l1_write_order_cases());
 }
+
+/// Words that read L1BM and also write it: every part reads L1BM as it was before the word,
+/// whatever the order of the expressions (the GPU backend orders its operations by this, see
+/// `gpu::interleave_l1bm_writes` and `order_step`). Two L1Bs hold data, so the Imcast source
+/// (L1B 1) is overwritten by the PE part in the same word.
+fn l1_read_write_cases() -> Vec<Case> {
+    let mut rng = Rng(21);
+    let mut head = String::new();
+    for b in 0..2 {
+        for m in 0..16 {
+            for p in 0..4 {
+                let v: Vec<u64> = (0..16).map(|_| rng.next()).collect();
+                head += &dset(&format!("$lr0n0c0b{b}m{m}p{p}"), &v);
+            }
+        }
+        head += &dset(&format!("$lb0n0c0b{b}"), &(0..256).map(|_| rng.next()).collect::<Vec<_>>());
+    }
+    head += &dset("$lc0n0c0", &(0..256).map(|_| rng.next()).collect::<Vec<_>>());
+    let mut tail = String::from("nop/3\nd get $lb0n0c0b0 256\nd get $lb0n0c0b1 256\nd get $lc0n0c0 256\n");
+    for m in 0..2 {
+        tail += &format!("d get $ln0n0c0b0m{m}p0 8\n");
+    }
+    [
+        ("rw_imcast", "l2bmi@1 $lb16 $lb64; l1bmm@0 $lr0v $lb68"),
+        ("rw_from_l1b", "l1bmm@0 $lr0v $lb16; l2bm@1 $lb16 $lc0"),
+        ("rw_gather", "l1bmm@0 $lr0v $lb16; l2bmd $lb16 $lc0"),
+        ("rw_reduce", "l1bmm@0 $lr0v $lb16; l2bmrliadd $lb16 $lc0"),
+        ("rw_l1_read_after", "l2bmb $lc64 $lb16; l1bmp $lb16 $ln0v"),
+        ("rw_l1_read_before", "l1bmp $lb16 $ln0v; l2bmb $lc64 $lb16"),
+    ]
+    .into_iter()
+    .map(|(name, body)| Case { name, vsm: format!("{head}{body}\n{tail}"), drop: None })
+    .collect()
+}
+
+#[test]
+fn l1bm_reads_in_a_writing_word_match_recorded_official_output() {
+    check("l1bm_read_write_reference", &l1_read_write_cases());
+}

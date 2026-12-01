@@ -11,7 +11,7 @@ CPU の `Sim` と GPU の `gpu_run_program` が同じ VSM を実行し、最終�
 | MAU | ベクトル MAU D/F/G/H の fma/mul/add/passa（u/d/round、neg/e/r、wl 1/2/4、LM/GRF/T/forwarding、nowrite、マスク/flush、T/OMR/複数出力）。matrix MAU D/F/G/H（mwrite/mread 含む）。`gpu_mau_conformance` 133 設定・7,640 行 | 不正 block-float 入力のエラー再現、matrix write のマスク（SDM に無い） |
 | 行列 | D/F/G/H の write/read、matrix MAU、row wrap、neg/e/r、nowrite、複数 PE 出力、マスク/flush、T/OMR/BAR | 不正 block-float 入力のエラー、matrix MAU BAR 出力の conformance（乱数が BF 不正になりやすい） |
 | L1BM | 全形式（1/2 長語、M4 系、全 RRN と `r`/`e`、`l1bmd` の分配・結合、`$lbi`（折り返しの読み出しだけの語が MSB 面を 0 にする規則を含む。`turnaround_zero_line`）、BAR/T/j、BAR 出力、`$lbf`/`$aluf`/`$mauf`/`$mreadf` ソース） | forwarding 無効時のエラー再現 |
-| L2BM | 全形式（Bcast/Bcast2/Distrib/Gather/FromL1b/Reduce/Reduce2/Imcast、全 RRN、全 L1B 集合）と `l2bmdars`/`l2bmdarw`（DAR/DARBUF。連続する `l2bmdars` の語の規則は `DarsRun`） | 同じ語の PE → L1BM と L2BM → L1BM が同じ L1BM 長語に書くときのサイクルごとの順序（CPU はサイクルごとに PE 側、L2BM 側の順に書く。GPU は命令式の順に書く） |
+| L2BM | 全形式（Bcast/Bcast2/Distrib/Gather/FromL1b/Reduce/Reduce2/Imcast、全 RRN、全 L1B 集合）と `l2bmdars`/`l2bmdarw`（DAR/DARBUF。連続する `l2bmdars` の語の規則は `DarsRun`）。1 語の中の L1BM の読み書き（読み出しは語の前の状態。PE → L1BM と L2BM → L1BM の書き込みはサイクルごとに PE 側、L2BM 側の順。`order_step`、`interleave_l1bm_writes`） | なし |
 | MV | 全 25 基本モード（mvnop、mvp の全組み合わせと並列形、mvb/mvb2/mvb4、mvd の 4 方向、mvr/mvr2/mvr4 の全 RRN）、DRAM 間接参照（`$di`、`nd`、送受信両方の間接） | なし（`nd` 省略時の DRAM 間接参照は下記） |
 | オペランド | ALU/MAU/L1BM/行列の直接 Mem、Forward（`aluf`/`mauf`/`mreadf`）、固定値 6 種、T、WL 1/2/4、複数出力、`r`/`e`、zero-flush、単一行マスク・`mask` ディレクティブ、`$mb`/`$nb` の読み書き、T 間接、`j`/madpe | `$lbf`、`hbfn` の範囲外 `<n>`、行列マスク、forwarding 無効時のエラー再現 |
 | 制御 | nop、mask、noforward、wait、forwarding 有効/無効の追跡（無効な forward 読み出しは CPU と同じく実行前に失敗） | エラーメッセージ文言の一致 |

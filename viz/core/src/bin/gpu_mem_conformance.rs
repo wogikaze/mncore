@@ -23,7 +23,7 @@ use mncore_sim::gpu::{
     alu_line_from_expr, bfn_line_from_expr_state, l1_read_line_from_expr,
     l1_write_line_from_expr, l2_line_from_expr, l2_reduce_line_from_expr, turnaround_zero_line, DarsRun,
     mat_mau_line_from_expr, mat_read_line_from_expr, mat_write_line_from_expr,
-    mau_line_from_expr, mv_line_from_mv, Gpu, MAT_WORDS,
+    interleave_l1bm_writes, order_word, mau_line_from_expr, mv_line_from_mv, Gpu, GpuOp, MAT_WORDS,
 };
 use mncore_sim::machine::{MaskState, GRF_WORDS, LM_WORDS, PES};
 use mncore_sim::mv::{GROUPS, PDM_LONGS};
@@ -330,6 +330,35 @@ fn section_l2_transfer() -> Section {
     let src = a.l1(32, 8);
     let dst = a.l2(256, 64);
     s.push(format!("l2bmd $lb{src} $lc{dst}"));
+    s
+}
+
+/// Words whose PE-to-L1BM and L2BM-to-L1BM parts write the same L1BM long words: each cycle
+/// writes the PE side first, then the L2BM side, whatever the order of the expressions
+/// (tests/l1bm_write_order_reference.rs, entry 20 of mncore-fpga's docs/divergences.md). The
+/// last cases read L1BM in a word that also writes it: every part reads it as it was before the
+/// word (checked with the official emulator).
+fn section_l1_write_order() -> Section {
+    let mut s = Section::new("L1BM write order in a word", None);
+    for body in [
+        "l2bmb $lc64 $lb16; l1bmm@0 $lr0v $lb16",
+        "l1bmm@0 $lr0v $lb16; l2bmb $lc64 $lb16",
+        "l2bmb $lc64 $lb16; l1bmm@0 $lr0v $lb20",
+        "l1bmm@0 $llr0v $llb16; l2bmb $lc64 $lb16",
+        "l1bmm4@0 $lr0v $lb16; l2bmb $lc64 $lb16",
+        "l1bmd $lr0v $lb0; l2bmb $lc64 $lb64",
+        "l2bmd $lc64 $lb8; l1bmm@0 $lr0v $lb16",
+        "l1bmm4@0 $lr0v $lb16; l2bmb2 $lc64 $lb32",
+        "l2bmi@1 $lb16 $lb64; l1bmm@0 $lr0v $lb68",
+        "l1bmrliadd $lr0v $lb20; l2bmb $lc64 $lb16",
+        // Every part reads L1BM as it was before the word.
+        "l1bmm@0 $lr0v $lb16; l2bm@1 $lb16 $lc0",
+        "l1bmm@0 $lr0v $lb16; l2bmd $lb16 $lc0",
+        "l1bmm@0 $lr0v $lb16; l2bmrliadd $lb16 $lc0",
+        "l2bmb $lc64 $lb16; l1bmp $lb16 $ln0v",
+    ] {
+        s.push(body.to_string());
+    }
     s
 }
 
@@ -669,34 +698,41 @@ fn run_gpu(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, lines: &[(usize, Line)]
                 }
                 let update_forward = !exprs.iter().any(|e| matches!(e.op, Op::Noforward));
                 let has_mread = exprs.iter().any(|e| matches!(e.op, Op::MatRead { .. }));
-                for expr in exprs {
+                let mut ops = Vec::new();
+                for expr in &order_word(exprs, &mask) {
                     if matches!(expr.op, Op::Noforward | Op::Wait(_)) {
                         continue;
                     }
-                    if let Some(line) = alu_line_from_expr(expr, mask) {
-                        gpu.run_alu_line_with(state, &line, update_forward)?;
+                    ops.push(if let Some(line) = alu_line_from_expr(expr, mask) {
+                        GpuOp::Alu(line, update_forward)
                     } else if let Some(line) = bfn_line_from_expr_state(expr, mask) {
-                        gpu.run_bfn_line_with(state, &line, update_forward)?;
+                        GpuOp::Bfn(line, update_forward)
                     } else if let Some(line) = l1_read_line_from_expr(expr, mask) {
-                        gpu.run_l1_read_line(state, &line)?;
+                        GpuOp::L1Read(line)
                     } else if let Some(line) = l1_write_line_from_expr(expr) {
-                        gpu.run_l1_write_line_with(state, &line, update_forward)?;
+                        GpuOp::L1Write(line, update_forward)
                     } else if let Some(mut line) = l2_line_from_expr(expr) {
                         dars_run.apply(&mut line);
-                        gpu.run_l2_line(state, &line)?;
+                        GpuOp::L2(line)
                     } else if let Some(line) = l2_reduce_line_from_expr(expr) {
-                        gpu.run_l2_reduce_line(state, &line)?;
+                        GpuOp::L2Red(line)
                     } else if let Some(line) = mat_write_line_from_expr(expr) {
-                        gpu.run_mat_write_line(state, &line)?;
+                        GpuOp::MatWrite(line)
                     } else if let Some(line) = mat_read_line_from_expr(expr, mask) {
-                        gpu.run_mat_read_line_with(state, &line, update_forward)?;
+                        GpuOp::MatRead(line, update_forward)
                     } else if let Some(line) = mat_mau_line_from_expr(expr, mask) {
-                        gpu.run_mat_mau_line_with(state, &line, update_forward)?;
+                        GpuOp::MatMau(line, update_forward)
                     } else if let Some(line) = mau_line_from_expr(expr, mask) {
-                        gpu.run_mau_line_with(state, &line, update_forward)?;
+                        GpuOp::Mau(line, update_forward)
                     } else {
                         return Err(format!("line {lineno}: no GPU descriptor for {}", expr.text));
-                    }
+                    });
+                }
+                // The PE and L2BM parts of a word that both write L1BM run one cycle at a time.
+                let mut op_lines = vec![*lineno; ops.len()];
+                interleave_l1bm_writes(&mut ops, &mut op_lines, 0).map_err(|e| format!("line {lineno}: {e}"))?;
+                for op in &ops {
+                    gpu.run_op(state, op)?;
                 }
                 if let Some(l) = turnaround_zero_line(exprs) {
                     gpu.run_l1_write_line(state, &l)?;
@@ -845,6 +881,7 @@ fn main() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let sections = vec![
         section_l2_transfer(),
+        section_l1_write_order(),
         section_l2_reduce(),
         section_l2_dar(),
         section_mv_basic(),

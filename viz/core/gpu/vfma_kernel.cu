@@ -1601,8 +1601,13 @@ __device__ __forceinline__ void l2_line_body(
 extern "C" __global__ void l2_line(
     unsigned long long* l1bm, unsigned long long* l2bm,
     unsigned* darbuf, unsigned* dar, unsigned* dar_addr,
-    int op, unsigned a0, unsigned a1, int l1b, int mask, int l2b) {
+    int op, unsigned a0, unsigned a1, int l1b, int mask, int l2b, int cycles) {
     int idx = (int)blockIdx.x * blockDim.x + threadIdx.x;
+    // cycles restricts the L2BM-to-L1BM transfers (ops 0, 1, 3) to some cycles (L2Line::cycles).
+    if (op == 0 || op == 1 || op == 3) {
+        int c = (idx / (op == 0 ? 64 : 128)) % 4;
+        if (((cycles >> c) & 1) == 0) return;
+    }
     l2_line_body(idx, l1bm, l2bm, darbuf, dar, dar_addr, op, a0, a1, l1b, mask, l2b);
 }
 #endif
@@ -2233,9 +2238,13 @@ extern "C" __global__ void l1_write_line(
     int op, int mab_sel, int mabdiff, int has_addr, unsigned addr, int dwl,
     int smem, unsigned s0, unsigned s1, unsigned s2, unsigned s3, int swl,
     int st, int sma, int two_src, int bits, int rrn, int round_it, int ext,
-    int fk, int fe, int fp, int fll) {
+    int fk, int fe, int fp, int fll, int cycles) {
     int idx = (int)blockIdx.x * blockDim.x + threadIdx.x;
-    l1_write_line_body(idx, -1, -1, lm0, lm1, grf0, grf1, t, mauf, aluf, mreadf, lbf, omr, l1bm, lbi, bar0, bar1, update_lbi, op, mab_sel, mabdiff, has_addr, addr, dwl, smem, s0, s1, s2, s3, swl, st, sma, two_src, bits, rrn, round_it, ext, fk, fe, fp, fll);
+    // cycles: the cycles to run (0xf for all; L1WriteLine::cycles).
+    for (int c = 0; c < 4; ++c) {
+        if (((cycles >> c) & 1) == 0) continue;
+        l1_write_line_body(idx, c, -1, lm0, lm1, grf0, grf1, t, mauf, aluf, mreadf, lbf, omr, l1bm, lbi, bar0, bar1, update_lbi, op, mab_sel, mabdiff, has_addr, addr, dwl, smem, s0, s1, s2, s3, swl, st, sma, two_src, bits, rrn, round_it, ext, fk, fe, fp, fll);
+    }
 }
 #endif
 
@@ -2295,8 +2304,10 @@ __device__ __forceinline__ void l2_reduce_line_body(
 #ifndef MNCORE_JIT
 extern "C" __global__ void l2_reduce_line(
     unsigned long long* l1bm, unsigned long long* l2bm,
-    int op, unsigned a0, unsigned a1, int mask, int immode, int bits, int kind) {
+    int op, unsigned a0, unsigned a1, int mask, int immode, int bits, int kind, int cycles) {
     int idx = (int)blockIdx.x * blockDim.x + threadIdx.x;
+    // cycles restricts an Imcast (op 2) to some cycles (L2RedLine::cycles).
+    if (op == 2 && ((cycles >> ((idx / 128) % 4)) & 1) == 0) return;
     l2_reduce_line_body(idx, l1bm, l2bm, op, a0, a1, mask, immode, bits, kind);
 }
 #endif

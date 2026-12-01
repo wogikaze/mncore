@@ -14,7 +14,7 @@ mod jit;
 mod program;
 pub use jit::{JitProgram, Timeline, TimelineOp};
 pub use program::{
-    implied_mread_op, lower_program, GpuOp, GpuProgram, LoweredProgram, PROGRAM_BLOCKS, PROGRAM_FLAG_BARRIER,
+    implied_mread_op, interleave_l1bm_writes, lower_program, order_word, GpuOp, GpuProgram, LoweredProgram, PROGRAM_BLOCKS, PROGRAM_FLAG_BARRIER,
     PROGRAM_KIND_NAMES, PROGRAM_THREADS,
 };
 
@@ -1087,6 +1087,9 @@ pub struct L1WriteLine {
     pub rrn: u8,
     /// Zero-flush mask applied to the PE source bus.
     pub flush: MaskInfo,
+    /// Cycles to run (bit c for cycle c, normally 0xf). A word whose PE and L2BM parts both
+    /// write L1BM runs them one cycle at a time (see `program::interleave_l1bm_writes`).
+    pub cycles: u8,
 }
 
 /// Builds the source side of an L1BM write. Unlike `mem_source` this accepts
@@ -1189,6 +1192,7 @@ pub fn l1_write_line_from_expr(expr: &Expr) -> Option<L1WriteLine> {
         bits,
         rrn,
         flush: expr.flush.map(mask_info_of).unwrap_or(NO_MASK),
+        cycles: 0xf,
     })
 }
 
@@ -1542,6 +1546,9 @@ pub struct L2Line {
     pub mask: u8,
     /// L2B number of `l2bmdars` (0 or 1).
     pub l2b: u8,
+    /// Cycles of an L2BM-to-L1BM transfer to run (bit c for cycle c, normally 0xf; see
+    /// `L1WriteLine::cycles`). Other ops run every cycle.
+    pub cycles: u8,
 }
 
 /// Tracks runs of consecutive `l2bmdars` words (`Blocks::l2_dar`): in a later word of a run
@@ -1611,6 +1618,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: 0xff,
             l2b,
+            cycles: 0xf,
         });
     }
     if *op == L2Op::Darw {
@@ -1624,6 +1632,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: 0xff,
             l2b: 0,
+            cycles: 0xf,
         });
     }
     let a0 = addr_of(expr.srcs.first()?)?;
@@ -1636,6 +1645,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: set.mask,
             l2b: 0,
+            cycles: 0xf,
         }),
         L2Op::Bcast { set } => Some(L2Line {
             op: 1,
@@ -1644,6 +1654,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: set.mask,
             l2b: 0,
+            cycles: 0xf,
         }),
         L2Op::Bcast2 { set } => Some(L2Line {
             op: 3,
@@ -1652,6 +1663,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: set.mask,
             l2b: 0,
+            cycles: 0xf,
         }),
         L2Op::Gather => Some(L2Line {
             op: 4,
@@ -1660,6 +1672,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: 0xff,
             l2b: 0,
+            cycles: 0xf,
         }),
         L2Op::FromL1b { l1b } => Some(L2Line {
             op: 2,
@@ -1668,6 +1681,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: *l1b,
             mask: 0xff,
             l2b: 0,
+            cycles: 0xf,
         }),
         _ => None,
     }
@@ -1686,6 +1700,8 @@ pub struct L2RedLine {
     pub bits: u32,
     /// Reduction kind: 0 fadd, 1 max, 2 min, 3 iadd, 4 band, 5 and, 6 bor, 7 or.
     pub rrn: u8,
+    /// Cycles of an Imcast to run (see `L2Line::cycles`). Other ops run every cycle.
+    pub cycles: u8,
 }
 
 fn mv_rrn_code(rrn: Rrn) -> u8 {
@@ -1723,6 +1739,7 @@ pub fn l2_reduce_line_from_expr(expr: &Expr) -> Option<L2RedLine> {
             immode: set.immode,
             bits: rrn.bits(),
             rrn: mv_rrn_code(*rrn),
+            cycles: 0xf,
         }),
         L2Op::Reduce2 { rrn } => Some(L2RedLine {
             op: 1,
@@ -1732,6 +1749,7 @@ pub fn l2_reduce_line_from_expr(expr: &Expr) -> Option<L2RedLine> {
             immode: 0,
             bits: rrn.bits(),
             rrn: mv_rrn_code(*rrn),
+            cycles: 0xf,
         }),
         L2Op::Imcast { set } => Some(L2RedLine {
             op: 2,
@@ -1741,6 +1759,7 @@ pub fn l2_reduce_line_from_expr(expr: &Expr) -> Option<L2RedLine> {
             immode: set.immode,
             bits: 0,
             rrn: 0,
+            cycles: 0xf,
         }),
         _ => None,
     }
@@ -3732,6 +3751,7 @@ impl Gpu {
         let mut l1b = line.l1b as i32;
         let mut mask = line.mask as i32;
         let mut l2b = line.l2b as i32;
+        let mut cycles = line.cycles as i32;
         let mut args = [
             &mut l1bm as *mut u64 as *mut c_void,
             &mut l2bm as *mut u64 as *mut c_void,
@@ -3744,6 +3764,7 @@ impl Gpu {
             &mut l1b as *mut i32 as *mut c_void,
             &mut mask as *mut i32 as *mut c_void,
             &mut l2b as *mut i32 as *mut c_void,
+            &mut cycles as *mut i32 as *mut c_void,
         ];
         self.check(
             unsafe {
@@ -3780,6 +3801,7 @@ impl Gpu {
         let mut immode = line.immode as i32;
         let mut bits = line.bits as i32;
         let mut rrn = line.rrn as i32;
+        let mut cycles = line.cycles as i32;
         let mut args = [
             &mut l1bm as *mut u64 as *mut c_void,
             &mut l2bm as *mut u64 as *mut c_void,
@@ -3790,6 +3812,7 @@ impl Gpu {
             &mut immode as *mut i32 as *mut c_void,
             &mut bits as *mut i32 as *mut c_void,
             &mut rrn as *mut i32 as *mut c_void,
+            &mut cycles as *mut i32 as *mut c_void,
         ];
         self.check(
             unsafe {
@@ -4020,6 +4043,7 @@ impl Gpu {
         let mut rrn = line.rrn as i32;
         let mut round_it = line.round as i32;
         let mut ext = line.ext as i32;
+        let mut cycles = line.cycles as i32;
         let mut args = [
             &mut lm0 as *mut u64 as *mut c_void,
             &mut lm1 as *mut u64 as *mut c_void,
@@ -4059,6 +4083,7 @@ impl Gpu {
             &mut fe as *mut i32 as *mut c_void,
             &mut fp as *mut i32 as *mut c_void,
             &mut fll as *mut i32 as *mut c_void,
+            &mut cycles as *mut i32 as *mut c_void,
         ];
         self.check(
             unsafe {

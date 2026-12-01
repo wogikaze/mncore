@@ -737,3 +737,20 @@ CPU シミュレータの PE メモリと行列の修正（`tests/pemem_referenc
   レジスタを読める）、行列積の積を捨てる規則（h 30、d 57。`bf_dot_dev`）、f / g の行列積の
   `r`（半精度に丸める）、`?mwrite` の `e` でのゼロの符号、h の 2 行書き込みの行の偶数化。
   `gpu_mem_conformance` と `gpu_train` も行列読み出しのないステップで同じ読み出しを行う。
+
+1 語の中の L1BM の読み書きは、公式エミュレータと CPU シミュレータでは次のとおりになる
+（`tests/l1bm_write_order_reference.rs`）。
+
+- 語のどの部分も、L1BM を語の前の状態で読む。
+- PE → L1BM と L2BM → L1BM（Bcast / Bcast2 / Distrib / Imcast）が両方 L1BM に書くときは、サイクルごとに
+  PE 側、L2BM 側の順に書く。
+
+GPU は 1 語の式を 1 つずつ順に実行し、1 つの操作は 4 サイクルをまとめて実行する。そこで `order_step` は
+L1BM を読む式（L1BM → PE、FromL1b、Gather、Reduce、Reduce2）を、L1BM に書く式より先に置く。両方が L1BM に
+書く語では、`interleave_l1bm_writes` が 2 つの操作を、1 サイクルだけを実行する操作（`L1WriteLine` /
+`L2Line` / `L2RedLine` の `cycles`）8 個に置き換える。順序は書き込みの規則と、Imcast が読む範囲を PE 側が
+先に書かないことから決める（範囲は lowering で決まる。満たせない語は拒否する）。lowering を使わずに式を
+1 つずつ実行する `gpu_mem_conformance` と `gpu_train` も、`order_word` と `interleave_l1bm_writes` で
+同じ順にする。
+
+`gpu_run_program` は `d set` で与えた T と L2BM も初期状態として GPU に転送する。
