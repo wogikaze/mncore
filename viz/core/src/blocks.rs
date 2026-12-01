@@ -32,10 +32,11 @@ pub struct Blocks {
     pub l2bm: Vec<Vec<u64>>,
     /// L1BM turnaround register ($lbi) of each L1B and cycle: a 64-long-word MSB plane followed
     /// by a 64-long-word LSB plane.  One-long-word transfers touch only the MSB plane; two-long
-    /// word transfers and reads that feed T use both (SDM 3.6.8.2).
+    /// word transfers and reads that feed T use both (SDM 3.6.8.2). It starts at zero and keeps
+    /// its value across words without a PE-to-L1BM transfer (measured with the official
+    /// emulator: the assembler accepts other words, nop included, between the transfer and the
+    /// turnaround read).
     pub lbi: Vec<[[u64; 128]; 4]>,
-    /// Why $lbi cannot be read, if it cannot (written by a step without PE-to-L1BM transfer).
-    pub lbi_error: Option<String>,
     /// DRAM address registers of the four groups (`$dar<addr>`, SDM 3.6.1.3).
     pub dar: Vec<[u32; DAR_ENTRIES]>,
     /// DAR write buffers of the four groups (`l2bmdars`, SDM 3.6.7.10).
@@ -59,7 +60,6 @@ impl Blocks {
             l1bm: vec![vec![0; L1BM_LONGS]; topo.l1bs()],
             l2bm: vec![vec![0; L2BM_LONGS]; topo.l2b],
             lbi: vec![[[0; 128]; 4]; topo.l1bs()],
-            lbi_error: Some("the L1BM turnaround register has not been written".into()),
             dar: vec![[0; DAR_ENTRIES]; crate::mv::GROUPS],
             darbuf: vec![[0; DARBUF_ENTRIES]; crate::mv::GROUPS],
             darw_addr: 0,
@@ -140,12 +140,7 @@ impl Blocks {
     fn l1_read(&self, l1b: usize, addr: Option<u32>, offset: usize, cycle: usize) -> Result<u64, ExecError> {
         match addr {
             Some(a) => Ok(self.l1bm[l1b][self.l1_addr(l1b, a as usize + offset)?]),
-            None => {
-                if let Some(e) = &self.lbi_error {
-                    return Err(ExecError::Runtime(format!("reading $lbi failed: {e}")));
-                }
-                Ok(self.lbi[l1b][cycle][offset % 128])
-            }
+            None => Ok(self.lbi[l1b][cycle][offset % 128]),
         }
     }
 
@@ -632,7 +627,6 @@ mod tests {
 
     fn apply_turnaround(b: &mut Blocks, mut w: BlockWrites) {
         b.lbi = w.lbi.take().expect("PE-to-L1BM transfer updates the turnaround register");
-        b.lbi_error = None;
         b.apply(w);
     }
 

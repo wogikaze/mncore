@@ -248,6 +248,10 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                     ops.push(op);
                     op_lines.push(*lineno);
                 }
+                if let Some(l) = turnaround_zero_line(exprs) {
+                    ops.push(GpuOp::L1Write(l, true));
+                    op_lines.push(*lineno);
+                }
                 fwd_enabled = if update_forward { fwd_written } else { [false; 4] };
                 // CPU steps without a matrix read expose zero on mreadf. A
                 // step can only read mreadf right after a matrix read wrote it

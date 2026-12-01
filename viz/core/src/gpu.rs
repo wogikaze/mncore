@@ -1192,6 +1192,27 @@ pub fn l1_write_line_from_expr(expr: &Expr) -> Option<L1WriteLine> {
     })
 }
 
+/// The PE-to-L1BM transfer of zero that a turnaround-only step makes into `$lbi` (MSB plane 0,
+/// LSB plane kept; `Machine::step`), as an L1BM write to run after the step's expressions, or
+/// `None` if the step is not turnaround-only or is a noforward step. It is a one-long-word
+/// gather into `$lbi` (every MAB, so all 64 MSB positions) with a zero-flush of every cycle.
+pub fn turnaround_zero_line(exprs: &[Expr]) -> Option<L1WriteLine> {
+    let reads_lbi = exprs
+        .iter()
+        .any(|e| matches!(e.srcs.first(), Some(Operand::L1bm { addr: None, .. })));
+    let transfers = exprs
+        .iter()
+        .any(|e| matches!(e.op, Op::L1(_)) && matches!(e.dsts.first(), Some(Operand::L1bm { .. })));
+    if !reads_lbi || transfers || exprs.iter().any(|e| matches!(e.op, Op::Noforward)) {
+        return None;
+    }
+    let lines = crate::vsm::parse("l1bmd/0000 $lr0v $lbi").ok()?;
+    let crate::vsm::Line::Pe(zero) = &lines.first()?.1 else {
+        return None;
+    };
+    l1_write_line_from_expr(&zero[0])
+}
+
 /// Device memory of an MV operand: 0 PDM, 1 DRAM, 2 L2BM. A group or l2b of
 /// `MV_GROUP_NONE` means that the operand did not name one (CPU: all groups,
 /// or the first group depending on the opcode; see `mv_line_from_mv`).

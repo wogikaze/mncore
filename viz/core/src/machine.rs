@@ -658,15 +658,21 @@ impl Machine {
             }
         }
         self.blocks.apply(block_writes);
+        // $lbi keeps its value across steps without a PE-to-L1BM transfer. A turnaround-only
+        // step (`l1bmm $lbi ...` alone) still makes a one-long-word PE-to-L1BM transfer of zero
+        // into $lbi: the MSB plane becomes 0 and the LSB plane is kept (measured with the
+        // official emulator on words the assembler would not place back to back).
         if !noforward {
-            match new_lbi {
-                Some(l) => {
-                    self.blocks.lbi = l;
-                    self.blocks.lbi_error = None;
-                }
-                None => {
-                    self.blocks.lbi_error =
-                        Some("the previous step had no PE-to-L1BM transfer".into())
+            if let Some(l) = new_lbi {
+                self.blocks.lbi = l;
+            } else if exprs
+                .iter()
+                .any(|e| matches!(e.srcs.first(), Some(Operand::L1bm { addr: None, .. })))
+            {
+                for cycles in &mut self.blocks.lbi {
+                    for plane in cycles.iter_mut() {
+                        plane[..64].fill(0);
+                    }
                 }
             }
         }

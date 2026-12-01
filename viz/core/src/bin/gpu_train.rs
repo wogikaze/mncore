@@ -202,6 +202,9 @@ fn run_program(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, program: &[(usize, 
                         panic!("line {lineno}: no GPU descriptor for {:?}", expr.text);
                     }
                 }
+                if let Some(l) = mncore_sim::gpu::turnaround_zero_line(exprs) {
+                    gpu.run_l1_write_line(state, &l).expect("$lbi clear");
+                }
                 fwd_enabled = if update_forward { fwd_written } else { [false; 4] };
                 if update_forward && !has_mread {
                     gpu.clear_mreadf(state).expect("clear mreadf");

@@ -21,7 +21,8 @@ use std::collections::BTreeMap;
 
 use mncore_sim::blocks::{L1BS, L1BM_LONGS, L2BM_LONGS, L2BS};
 use mncore_sim::gpu::{
-    l1_read_line_from_expr, l1_write_line_from_expr, l2_line_from_expr, Gpu, L2Line, L1ReadLine,
+    l1_read_line_from_expr, l1_write_line_from_expr, l2_line_from_expr, turnaround_zero_line, Gpu,
+    L2Line, L1ReadLine,
     L1WriteLine,
 };
 use mncore_sim::machine::{MaskState, GRF_WORDS, LM_WORDS, PES};
@@ -1519,7 +1520,6 @@ fn install_cpu(sim: &mut Sim, seed: &Seed) {
             }
         }
     }
-    sim.m.blocks.lbi_error = None;
     for (pe, p) in sim.m.pes.iter_mut().enumerate() {
         for e in 0..16 {
             p.mask[e] = seed.mask[pe * 16 + e] as u16;
@@ -1719,6 +1719,10 @@ fn run_case(
                         )
                     })?;
                     actions += 1;
+                }
+                if let Some(l) = turnaround_zero_line(exprs) {
+                    gpu.run_l1_write_line(&state, &l)
+                        .map_err(|e| format!("section {}: line {lineno}: $lbi clear: {e}", section.name))?;
                 }
             }
             other => {

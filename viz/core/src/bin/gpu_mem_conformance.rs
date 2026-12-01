@@ -21,7 +21,7 @@ use mncore_sim::blocks::{
 };
 use mncore_sim::gpu::{
     alu_line_from_expr, bfn_line_from_expr_state, l1_read_line_from_expr,
-    l1_write_line_from_expr, l2_line_from_expr, l2_reduce_line_from_expr,
+    l1_write_line_from_expr, l2_line_from_expr, l2_reduce_line_from_expr, turnaround_zero_line,
     mat_mau_line_from_expr, mat_read_line_from_expr, mat_write_line_from_expr,
     mau_line_from_expr, mv_line_from_mv, Gpu, MAT_WORDS,
 };
@@ -683,6 +683,9 @@ fn run_gpu(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, lines: &[(usize, Line)]
                     } else {
                         return Err(format!("line {lineno}: no GPU descriptor for {}", expr.text));
                     }
+                }
+                if let Some(l) = turnaround_zero_line(exprs) {
+                    gpu.run_l1_write_line(state, &l)?;
                 }
                 if update_forward && !has_mread {
                     gpu.clear_mreadf(state)?;
