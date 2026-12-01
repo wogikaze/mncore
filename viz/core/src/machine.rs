@@ -580,6 +580,7 @@ impl Machine {
         if self.topo.lm < Topology::FULL.lm || self.topo.grf < Topology::FULL.grf {
             self.check_pe_ranges(exprs)?;
         }
+        check_alu_rounding(exprs)?;
         if let Some(fast) = self.step_fast(exprs) {
             self.fast_steps += 1;
             return fast;
@@ -1052,13 +1053,7 @@ impl Machine {
             Operand::Mem { rnd: true, .. } | Operand::Forward { rnd: true, .. }
         );
         if rnd {
-            let mut out = [0u32; 4];
-            let halves: Vec<u64> = (0..4)
-                .map(|i| float::encode(HALF, float::decode(SINGLE, bus[i] as u64)))
-                .collect();
-            out[0] = ((halves[0] << 16) | halves[1]) as u32;
-            out[1] = ((halves[2] << 16) | halves[3]) as u32;
-            return Ok(out);
+            return Ok(round_bus(bus));
         }
         Ok(bus)
     }
@@ -1287,7 +1282,10 @@ impl Machine {
                 raw.into_iter()
                     .map(|r| {
                         let v = float::decode(raw_fmt, r);
-                        let v = if rnd {
+                        // An extended operand is widened exactly to the operation format, so
+                        // the multiplier sees its zero low mantissa bits (SDM 4.3 drops partial
+                        // products by position in the operation format).
+                        let v = if rnd || ext {
                             float::decode(f, float::encode(f, v))
                         } else {
                             v
@@ -1706,12 +1704,33 @@ fn splat(lane: u64, bits: u32) -> Bus {
     pack(&vals[..n], bits)
 }
 
+/// The `r` input option of the ALU exists only for half-word operations (`s` and `h`). The
+/// assembler accepts it everywhere, but the official emulator stops at run time
+/// (`ialuc.rounda can be used only with half-word`, InvalidArgument), also for `msl` / `msr`.
+pub(crate) fn check_alu_rounding(exprs: &[Expr]) -> Result<(), ExecError> {
+    for e in exprs {
+        let Op::Alu { prec, .. } = &e.op else { continue };
+        if matches!(prec, Some(Prec::S) | Some(Prec::H)) {
+            continue;
+        }
+        let rnd = e.srcs.iter().any(|o| {
+            matches!(o, Operand::Mem { rnd: true, .. } | Operand::Forward { rnd: true, .. })
+        });
+        if rnd {
+            return Err(ExecError::Runtime(
+                "ialuc.rounda can be used only with half-word".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Rounds the four single-precision words of a bus to half precision (`r` operand option).
 fn round_bus(bus: Bus) -> Bus {
     let mut out = [0u32; 4];
     let mut halves = [0u64; 4];
     for (i, half) in halves.iter_mut().enumerate() {
-        *half = float::encode(HALF, float::decode(SINGLE, bus[i] as u64));
+        *half = float::round_single_to_half(bus[i] as u64);
     }
     out[0] = ((halves[0] << 16) | halves[1]) as u32;
     out[1] = ((halves[2] << 16) | halves[3]) as u32;
@@ -2068,6 +2087,9 @@ fn mau_flags(out: &[u64], f: Fmt) -> u8 {
                 0
             }
         }
+        // `fv*r` (single rounded to two halves): one flag per half, in bits 3 and 2, and bits
+        // 1 and 0 are 0 (official emulator; the SDM does not have this form).
+        2 if f.width() == 16 => ((pos(out[0]) as u8) << 3) | ((pos(out[1]) as u8) << 2),
         2 => (if pos(out[0]) { 0xc } else { 0 }) | (if pos(out[1]) { 0x3 } else { 0 }),
         _ => (0..4)
             .map(|i| (pos(out[i]) as u8) << (3 - i))
@@ -2807,7 +2829,8 @@ fn compute_vec_pe<M: MemRead>(
         let mut vals = [Val::Zero { neg: false }; 4];
         for (l, value) in vals.iter_mut().enumerate() {
             let v = float::decode(raw_fmt, raw[l]);
-            let v = if rnd {
+            // See `compute_vec`: an extended operand is widened to the operation format.
+            let v = if rnd || ext {
                 float::decode(f, float::encode(f, v))
             } else {
                 v

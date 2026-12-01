@@ -171,19 +171,28 @@ __device__ __forceinline__ Val align_c(Val c, int grid) {
     return {2, c.neg, kept | (sticky ? 1 : 0), grid};
 }
 
+// The MAU adder (float::vfma_adder): c is aligned to the grid 2^(Ep - K), and the product is
+// dropped when c's leading bit is at Ep + T or above. Ep is the sum of the unbiased exponents
+// of a and b. K is the smallest kept partial product for single and double (41, 88) and 28 for
+// half; T is 55 for double and 26 otherwise. Returns the product to add.
+__device__ __forceinline__ Val mau_adder_align(Fmt in_fmt, Val a, Val b, Val& c, Val p) {
+    if (a.kind != 2 || b.kind != 2) return p;
+    int m = in_fmt.man_bits;
+    int ep = (a.exp + m) + (b.exp + m);
+    int k = in_fmt.mul_full_bits >= 0 ? in_fmt.mul_full_bits + m : 28;
+    int t = m == 52 ? 55 : 26;
+    if (c.kind == 2 && c.exp + 127 - lz128(c.sig) - ep >= t) return {0, false, 0, 0};
+    c = align_c(c, ep - k);
+    return p;
+}
+
 __device__ __forceinline__ unsigned long long vfma_bits(
     Fmt in_fmt, Fmt out_fmt, unsigned a_bits, unsigned b_bits, unsigned c_bits) {
     Val a = decode(in_fmt, a_bits);
     Val b = decode(in_fmt, b_bits);
     Val c = decode(in_fmt, c_bits);
-    // Only the single and double multipliers drop partial products and therefore have a
-    // product grid. Half multiplies exactly and keeps the whole addend (SDM 4.3).
-    if (in_fmt.mul_full_bits >= 0 && a.kind == 2 && b.kind == 2) {
-        int m = in_fmt.man_bits;
-        int full = in_fmt.mul_full_bits;
-        c = align_c(c, (a.exp + m) + (b.exp + m) - full - m);
-    }
-    Val r = add_exact(mul_exact(in_fmt, a, b), c);
+    Val p = mau_adder_align(in_fmt, a, b, c, mul_exact(in_fmt, a, b));
+    Val r = add_exact(p, c);
     if (r.kind == 0) return 0;
     if (r.kind == 1) return inf_bits(out_fmt, r.neg);
     return round_pack(out_fmt, r.neg, r.sig, r.exp);
@@ -393,11 +402,23 @@ __device__ __forceinline__ unsigned long long encode_val(Fmt f, Val v) {
     return round_pack(f, v.neg, v.sig, v.exp);
 }
 
+// float::round_single_to_half: mantissa rounded to nearest even from 23 to 9 bits, the carry
+// added to the exponent, the exponent rebiased and clamped to 0..63; nothing is flushed.
+__device__ __forceinline__ unsigned long long round_single_to_half_dev(unsigned long long x) {
+    unsigned long long sign = (x >> 31) & 1;
+    long long e = (long long)((x >> 23) & 0xff);
+    unsigned long long m = x & 0x7fffffULL;
+    unsigned long long k = m >> 14;
+    unsigned long long rem = m & 0x3fff;
+    if (rem > 0x2000 || (rem == 0x2000 && (k & 1))) k += 1;
+    long long ex = e - 96 + (long long)(k >> 9);
+    ex = ex < 0 ? 0 : (ex > 63 ? 63 : ex);
+    return (sign << 15) | ((unsigned long long)ex << 9) | (k & 0x1ff);
+}
+
 __device__ __forceinline__ void round_bus_dev(const unsigned in[4], unsigned out[4]) {
-    Fmt s = {8, 23, 18};
-    Fmt h = {6, 9, -1};
     unsigned long long hh[4];
-    for (int i = 0; i < 4; ++i) hh[i] = encode_val(h, decode(s, in[i]));
+    for (int i = 0; i < 4; ++i) hh[i] = round_single_to_half_dev(in[i]);
     out[0] = (unsigned)((hh[0] << 16) | hh[1]);
     out[1] = (unsigned)((hh[2] << 16) | hh[3]);
     out[2] = 0;
@@ -863,7 +884,9 @@ __device__ __forceinline__ void mau_read_vals(
 #pragma unroll
     for (int l = 0; l < lanes; ++l) {
         Val x = decode(raw, v[l]);
-        if (s.rnd) x = decode(f, mau_encode(f, x));
+        // `e` widens exactly to the operation format (the multiplier drops partial
+        // products by position in that format); `r` rounds to it.
+        if (s.rnd || s.ext) x = decode(f, mau_encode(f, x));
         if (s.neg) x = x.kind == 0 ? Val{0, !x.neg, 0, 0}
                     : x.kind == 1 ? Val{1, !x.neg, 0, 0}
                                   : Val{2, !x.neg, x.sig, x.exp};
@@ -872,14 +895,8 @@ __device__ __forceinline__ void mau_read_vals(
 }
 
 __device__ __forceinline__ Val mau_vfma(Fmt in_fmt, Fmt out_fmt, Val a, Val b, Val c) {
-    // Only the single and double multipliers drop partial products and therefore have a
-    // product grid. Half multiplies exactly and keeps the whole addend (SDM 4.3).
-    if (in_fmt.mul_full_bits >= 0 && a.kind == 2 && b.kind == 2) {
-        int m = in_fmt.man_bits;
-        int full = in_fmt.mul_full_bits;
-        c = align_c(c, (a.exp + m) + (b.exp + m) - full - m);
-    }
-    return add_exact(mul_exact(in_fmt, a, b), c);
+    Val p = mau_adder_align(in_fmt, a, b, c, mul_exact(in_fmt, a, b));
+    return add_exact(p, c);
 }
 
 // Fast single-precision vfma for normal operands (SDM 4.3 single multiplier).
@@ -908,6 +925,8 @@ __device__ __forceinline__ bool vfma_single_fast(Val a, Val b, Val c, unsigned l
     unsigned long long dropped = (sa & 31) * (sb & 31);
     if (dropped != 0) prod = prod - dropped + 256;
     int P = a.exp + b.exp;
+    // The adder drops the product when c's leading bit is 26 or more above Ep = P + 46.
+    if (c.kind == 2 && c.exp + 63 - __clzll((unsigned long long)c.sig) - (P + 46) >= 26) return false;
     double x = ldexp((double)prod, P);
     if (a.neg ^ b.neg) x = -x;
     double y = 0.0;
@@ -958,6 +977,8 @@ __device__ __forceinline__ unsigned mau_flags_dev(
     }
     if (n == 1 && width(f) == 64) return pos[0] ? 0xf : 0;
     if (n == 1) return pos[0] ? 0xc : 0;
+    // fv*r: one flag per half result in bits 3 and 2.
+    if (n == 2 && width(f) == 16) return (pos[0] ? 8u : 0u) | (pos[1] ? 4u : 0u);
     if (n == 2) return (pos[0] ? 0xc : 0) | (pos[1] ? 0x3 : 0);
     unsigned fl = 0;
     for (int i = 0; i < 4; ++i) fl |= (pos[i] ? 1u : 0u) << (3 - i);
@@ -1671,6 +1692,8 @@ __device__ __forceinline__ unsigned long long rrn_reduce_out(
                 pick = vals[i];
             }
         }
+        // fmaxr / fminr round the selected single like the ALU `r` option.
+        if (bits == 32 && out_bits == 16) return round_single_to_half_dev(pick);
         return pick;
     }
     if (kind == 3) {
@@ -1831,8 +1854,8 @@ __device__ __forceinline__ unsigned long long bus_long(const unsigned* bus, int 
     return ((unsigned long long)bus[2 * k] << 32) | bus[2 * k + 1];
 }
 
-// A half long word as four singles (SDM 3.6.8.4). Decoding zero always yields
-// a positive zero, like float::encode(SINGLE, decode(HALF, ..)) on the CPU.
+// A half long word as four singles (SDM 3.6.8.4), field by field like
+// blocks::extend_half_bits: the mantissa is kept, exponent 0 stays 0 and 63 becomes 255.
 __device__ __forceinline__ void extend_half_long(
     unsigned long long msb, unsigned long long* out) {
     unsigned s[4];
@@ -1842,9 +1865,9 @@ __device__ __forceinline__ void extend_half_long(
         unsigned e = (h >> 9) & 0x3f;
         unsigned man = h & 0x1ff;
         if (e == 0) {
-            s[j] = 0;
+            s[j] = (sign << 31) | (man << 14);
         } else if (e == 63) {
-            s[j] = (sign << 31) | (0xffu << 23);
+            s[j] = (sign << 31) | (0xffu << 23) | (man << 14);
         } else {
             s[j] = (sign << 31) | ((e + 96) << 23) | (man << 14);
         }

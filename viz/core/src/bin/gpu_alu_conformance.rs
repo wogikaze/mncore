@@ -95,6 +95,16 @@ fn src_off(prec: Option<Prec>, second: bool) -> u32 {
     base + if second { 8 } else { 0 }
 }
 
+/// The `r` input option is only valid for half-word precisions: the official emulator stops
+/// on it otherwise (`ialuc.rounda can be used only with half-word`), and so does the CPU model.
+fn rnd_suffix(prec: Option<Prec>) -> &'static str {
+    if matches!(prec, Some(Prec::S) | Some(Prec::H)) {
+        "r"
+    } else {
+        ""
+    }
+}
+
 fn opcode_for(prec: Option<Prec>, name: &str, unsigned: bool) -> String {
     let p = match prec {
         Some(p) => pchar(Some(p)),
@@ -141,7 +151,7 @@ fn emit_alu(b: &mut Builder, prec: Option<Prec>, name: &str, unsigned: bool, two
         "$llt".to_string()
     };
     let omr = format!("$omr{}", 1 + idx % 3);
-    let ar = format!("$llr{off}vr");
+    let ar = format!("$llr{off}v{}", rnd_suffix(prec));
     let ce = format!("$lls{off2}ve");
     let text2 = if two {
         format!("{opcode} {ar} {ce} {dst2} {extra} {omr}")
@@ -149,7 +159,7 @@ fn emit_alu(b: &mut Builder, prec: Option<Prec>, name: &str, unsigned: bool, two
         format!("{opcode} {ar} {dst2} {extra} {omr}")
     };
     b.line(&label, text2);
-    b.rnd_lines += 1;
+    b.rnd_lines += usize::from(!rnd_suffix(prec).is_empty());
     if two {
         b.ext_lines += 1;
     }
@@ -218,9 +228,9 @@ fn emit_bfn(b: &mut Builder, prec: Prec, opcode: &str, arg: Option<u8>) {
         "$llt".to_string()
     };
     let omr = format!("$omr{}", 1 + idx % 3);
-    let ar = format!("$llr{off}vr");
+    let ar = format!("$llr{off}v{}", rnd_suffix(Some(prec)));
     b.line(&label, format!("{op} {ar} {dst2} {extra} {omr}"));
-    b.rnd_lines += 1;
+    b.rnd_lines += usize::from(!rnd_suffix(Some(prec)).is_empty());
     b.multi_lines += 1;
 
     let slot3 = b.alloc(other, 16);
@@ -355,7 +365,7 @@ fn build(b: &mut Builder) {
     let lm0_src = b.alloc(0, 16);
     b.line("operand/lm", format!("fpassa $llm{LM_SRC}v $llr{lm0_src}v"));
     b.line("operand/lm", format!("hrelu $llm{LM_SRC}v $lls416v $lln{s0}v"));
-    b.line("operand/ext+rnd-on-t", format!("fpassa $lltr $lln{s0}v"));
+    b.line("operand/ext+rnd-on-t", format!("hpassa $lltr $lln{s0}v"));
     // aluf forwarding: the immediately preceding line produced aluf.
     b.line("operand/aluf", format!("iadd $aluf $lls432v $lln{s0}v"));
     b.line("operand/aluf", format!("frelu $aluf $llr400v $lln{s1}v"));
@@ -396,15 +406,15 @@ fn build(b: &mut Builder) {
     b.configs.insert("operand/rnd-both".into());
     b.line(
         "operand/rnd-both",
-        format!("fmax $llr400vr $lls408vr $llm{r0}v"),
+        format!("hmax $llr400vr $lls408vr $llm{r0}v"),
     );
     b.line(
         "operand/rnd-both",
-        format!("dmax $llr384vr $lls392vr $lln{r1}v"),
+        format!("smax $llr384vr $lls392vr $lln{r1}v"),
     );
     b.line(
         "operand/rnd-both",
-        format!("imax $llr432vr $lls440vr $llm{r2}v"),
+        format!("sadd $llr432vr $lls440vr $llm{r2}v"),
     );
     b.rnd_lines += 3;
 

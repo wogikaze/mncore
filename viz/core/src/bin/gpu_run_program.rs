@@ -4,6 +4,10 @@
 //!
 //! `program` (default) runs the whole program as one interpreter launch;
 //! `lines` launches one kernel per operation (`GPU_PROFILE=1` times them).
+//!
+//! `d set` lines seed the initial PE memories and L1BM on both sides (the CPU model applies them,
+//! and the GPU starts from the state they leave); `d get` lines are ignored on the GPU. The
+//! programs of tests/float_reference run this way.
 
 use mncore_sim::blocks::{L1BM_LONGS, L1BS, L2BM_LONGS, L2BS};
 use mncore_sim::gpu::{
@@ -49,7 +53,14 @@ fn main() {
     let source = std::fs::read_to_string(&path).expect("read");
     let path_of_program = path.clone();
     let program = vsm::parse(&source).expect("parse");
-    let lowered = match lower_program(&program) {
+    let (debug_sets, gpu_program): (Vec<_>, Vec<_>) = program
+        .iter()
+        .filter(|(_, l)| !matches!(l, vsm::Line::DebugGet { .. }))
+        .cloned()
+        .partition(|(_, l)| matches!(l, vsm::Line::DebugSet { .. }));
+    let mut init = Sim::new();
+    init.run(&debug_sets).expect("d set");
+    let lowered = match lower_program(&gpu_program) {
         Ok(l) => l,
         Err(error) => {
             eprintln!("{error}");
@@ -72,11 +83,11 @@ fn main() {
     let state = gpu
         .allocate_state_with_mv(dram_longs, scratch_longs)
         .expect("allocate");
-    let lm = vec![0u32; PES * LM_WORDS];
-    let grf = vec![0u32; PES * GRF_WORDS];
-    gpu.upload_state(&state, &lm, &lm, &grf, &grf).expect("state");
+    let im = &init.m.mem;
+    gpu.upload_state(&state, &im.lm0, &im.lm1, &im.grf0, &im.grf1).expect("state");
     gpu.upload_mats(&state, &vec![0u32; MAT_WORDS]).expect("mats");
-    gpu.upload_l1bm(&state, &vec![0u64; L1BS * L1BM_LONGS]).expect("l1");
+    let l1bm: Vec<u64> = init.m.blocks.l1bm.iter().flatten().copied().collect();
+    gpu.upload_l1bm(&state, &l1bm).expect("l1");
     gpu.upload_l2bm(&state, &vec![0u64; L2BS * L2BM_LONGS]).expect("l2");
     if dram_longs > 0 {
         let pdm = vec![0u64; (mncore_sim::mv::GROUPS as u64 * mncore_sim::mv::PDM_LONGS) as usize];

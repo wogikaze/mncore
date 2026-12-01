@@ -187,6 +187,8 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
             Line::Pe(exprs) => {
                 pe_lines += 1;
                 crate::issue::check(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
+                crate::machine::check_alu_rounding(exprs)
+                    .map_err(|e| format!("line {lineno}: {}", e.message()))?;
                 // SDM 3.6.4/3.6.13: a wait must accompany another PE expression and
                 // its tag must be nonzero. Every MV completes in program order, so an
                 // issued wait is already satisfied.

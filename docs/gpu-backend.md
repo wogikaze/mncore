@@ -590,8 +590,9 @@ WSL2 の `/dev/dxg` では `cuStreamSynchronize` が成功を返しても、そ�
 同期を入れた後、次の 3 件は**CPU 側のセマンティクス**の誤りだったと判明した。
 いずれも公式エミュレータを基準に修正し、カーネルも同じ規則に揃えた。
 
-- `hvadd`/`hvfma` は加数 `c` を積の格子に合わせない。half は部分積を全精度で保持し、
-  格子を持たない（SDM 4.3）。single/double だけが `mul_full_bits` を持つ。
+- `hvadd`/`hvfma` は加数 `c` を積の格子に合わせない。half は部分積を全精度で保持する
+  （SDM 4.3）。single/double だけが `mul_full_bits` を持つ。（後に、half にも部分積の格子より
+  細かい加算器の格子 K = 28 があると分かった。下の「公式エミュレータとの差異修正（2026-12-01）」。）
 - `lrelud`/`lreluo`/`ilrelud` は x が条件、y が値。x が非負なら y をそのまま通す
   （SDM 3.6.12.18）。
 - L1BM の turnaround レジスタ `$lbi` は 1 サイクルあたり **2 本の 64 長語プレーン**
@@ -702,3 +703,20 @@ CPU シミュレータ側の 2 つの修正を GPU カーネルにも入れた�
 `gpu_run_program` は VSM 中の DRAM レコード（`r <group> <addr> ...`）を初期値として読む。
 MLSDK 0.9 の 5 ワークロード（`research/experiments/mlsdk-diff`、ランダムな DRAM 入力）を
 `lines`/`program`/`jit` の 3 方式で実行し、CPU シミュレータと全状態が一致した。
+
+## 公式エミュレータとの差異修正（2026-12-01）
+
+mncore-fpga の docs/divergences.md の項目 3〜7、14、15 を CPU シミュレータで直し、カーネルも同じ規則にした。
+
+- ALU の `r`（`round_bus_dev`）: 欄ごとの丸め `round_single_to_half_dev`（`float::round_single_to_half`）。
+  `r` を半語以外の精度で使う行は、lowering が CPU と同じ実行時エラーで拒否する。
+- MAU のベクトル積和（`mau_adder_align`）: 積を捨てる規則（c の最上位が積の指数 + T 以上）と、half の
+  加算器の格子（K = 28）。単精度の高速路は、積を捨てる場合を厳密な経路に回す。拡張（`e`）した入力は演算の
+  形式に直してから掛ける。`fv*r` のフラグは半精度 1 個に 1 ビット。
+- L1BM の縮約: 拡張（`extend_half_long`）は欄を移すだけで仮数を残す。`fmaxr` / `fminr` は選んだ単精度を
+  `r` の規則で丸める。
+
+`gpu_alu_conformance` は `r` を `s` / `h` の命令にだけ付けるようにした（ほかの精度では公式エミュレータが止まる）。
+
+`gpu_run_program` は `d set` の行を初期状態として読む（CPU モデルで適用した PE メモリと L1BM を GPU に
+転送する）。`tests/float_reference` の 12 本は `program` エンジンで CPU シミュレータと全状態が一致した。

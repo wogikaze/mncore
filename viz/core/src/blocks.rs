@@ -7,7 +7,7 @@
 //! reduced capacity is `ExecError::Range`. Addresses first wrap at the chip's size.
 
 use crate::blockop::{L1Op, L2Op, Rrn, RrnOp};
-use crate::float::{self, HALF, SINGLE};
+use crate::float::{self, HALF};
 use crate::machine::{Bus, ExecError, PES};
 use crate::rrn;
 use crate::topology::{fits, Topology};
@@ -606,6 +606,13 @@ fn reduce_buses(rrn: Rrn, round: bool, ext: bool, two: bool, vals: &[Bus], sixte
             } else {
                 rrn::reduce(rrn, &lanes, out_fmt)
             };
+            // max / min select a single; with `r` it is rounded like the ALU `r` input option
+            // (official emulator; mncore-fpga WP31). fadd rounds inside the reduction.
+            let r = if round && matches!(rrn.op, RrnOp::Max | RrnOp::Min) {
+                float::round_single_to_half(r)
+            } else {
+                r
+            };
             // Rounded results are halves; keep them in the lane's low bits for round_layout.
             res |= (r & m) << sh;
         }
@@ -618,12 +625,27 @@ fn reduce_buses(rrn: Rrn, round: bool, ext: bool, two: bool, vals: &[Bus], sixte
 
 /// Precision extension of an L1BM reduction input: the 4 halves of the MSB long word become
 /// 4 singles in two long words, in the same order.
+///
+/// The extension moves the fields and does not normalize (official emulator; mncore-fpga WP31):
+/// the mantissa is kept, exponent 0 stays 0 and 63 becomes 255, so a half infinity with a
+/// mantissa stays one and `fmax` / `fmin` compare it as such.
 fn extend_halves(b: &Bus) -> Bus {
     let msb = long(b, 0);
-    let s: Vec<u64> = (0..4)
-        .map(|j| float::encode(SINGLE, float::decode(HALF, (msb >> (48 - 16 * j)) & 0xffff)))
-        .collect();
+    let s: Vec<u64> = (0..4).map(|j| extend_half_bits((msb >> (48 - 16 * j)) & 0xffff)).collect();
     bus_of((s[0] << 32) | s[1], (s[2] << 32) | s[3])
+}
+
+/// Field-wise half to single extension of `extend_halves`.
+fn extend_half_bits(h: u64) -> u64 {
+    let sign = (h >> 15) & 1;
+    let e = (h >> 9) & 0x3f;
+    let m = h & 0x1ff;
+    let e = match e {
+        0 => 0,
+        0x3f => 0xff,
+        e => e + 96,
+    };
+    (sign << 31) | (e << 23) | (m << 14)
 }
 
 #[cfg(test)]
