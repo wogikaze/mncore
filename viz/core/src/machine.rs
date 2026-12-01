@@ -205,10 +205,35 @@ pub struct Pe {
     /// Mask register entries 1 to 15 (index 0 unused). Bits 4c..4c+3 hold cycle c's flags,
     /// with bit 3 of each nibble for the MSB element.
     pub mask: [u16; 16],
+    /// Mask register entries written in the current step. A mask register written in a step is
+    /// used by masks from the next step on (SDM 3.6.2), so writes go here and `commit_mask`
+    /// moves them to `mask` when the step ends.
+    mask_next: [u16; 16],
+    mask_dirty: bool,
     pub aluf: [Bus; 4],
     pub mauf: [Bus; 4],
     pub mreadf: [Bus; 4],
     pub lbf: [Bus; 4],
+}
+
+impl Pe {
+    /// Writes cycle `cycle`'s flags of mask register entry `entry`, visible from the next step.
+    fn write_mask(&mut self, entry: usize, cycle: usize, f: u8) {
+        if !self.mask_dirty {
+            self.mask_next = self.mask;
+            self.mask_dirty = true;
+        }
+        let e = &mut self.mask_next[entry];
+        *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+    }
+
+    /// Ends a step: the mask registers written in it become visible.
+    fn commit_mask(&mut self) {
+        if self.mask_dirty {
+            self.mask = self.mask_next;
+            self.mask_dirty = false;
+        }
+    }
 }
 
 impl Default for Pe {
@@ -218,6 +243,8 @@ impl Default for Pe {
             bar0: 0,
             bar1: 0,
             mask: [0; 16],
+            mask_next: [0; 16],
+            mask_dirty: false,
             aluf: [[0; 4]; 4],
             mauf: [[0; 4]; 4],
             mreadf: [[0; 4]; 4],
@@ -750,11 +777,7 @@ impl Machine {
                     .filter(|o| o.fwd == Some(k))
                     .collect();
                 self.fwd_error[fwd_index(k)] = if mine.is_empty() && k == FwdKind::Mreadf {
-                    // With no matrix read, the official emulator exposes zero on mreadf
-                    // rather than a disabled-producer error. nop/noforward still preserve it.
-                    for pe in &mut self.pes {
-                        pe.mreadf = [[0; 4]; 4];
-                    }
+                    self.implied_mread(exprs);
                     None
                 } else if mine.is_empty() && k == FwdKind::Lbf {
                     // Encoded-word experiments retain the last L1BM-to-PE value
@@ -786,7 +809,26 @@ impl Machine {
                 });
             }
         }
+        self.pes.par_iter_mut().for_each(Pe::commit_mask);
         Ok(())
+    }
+
+    /// Updates `$mreadf` in a step without `?mread` (and not nop or noforward). The MAUC fields
+    /// of every word describe a transposed read of the matrix register, and the official
+    /// emulator performs it and writes `$mreadf` even when the word has no `?mread`. The fields
+    /// the assembler leaves are: column 0, the precision of the word's MAU or `?mwrite`
+    /// instruction (d without one), and the face opposite the one a matrix MAU instruction or
+    /// `?mwrite` uses (Y without one). So `zero $nowrite` reads like `dmread $ly0`,
+    /// `fvpassa` like `fmread $ly0` and `hmwrite ... $lx2` like `hmread $lly0`
+    /// (tests/matrix_reference.rs).
+    fn implied_mread(&mut self, exprs: &[Expr]) {
+        let (prec, side) = implied_mread_source(exprs);
+        let Machine { pes, mats, .. } = self;
+        pes.par_iter_mut().enumerate().for_each(|(pe, p)| {
+            for c in 0..4 {
+                p.mreadf[c] = mread_bus(&mats[pe / 4], side, prec, 0, pe % 4, c);
+            }
+        });
     }
 
     /// Mask flags (4 bits, bit 3 = MSB element) of an entry for one PE and cycle.
@@ -874,8 +916,15 @@ impl Machine {
                 let sel = mask.or_else(|| directive(Some(*mem), false, &st));
                 let mflags = sel.map(|s| (self.mask_flags(pe, &s, cycle), s.ll));
                 let words = if *mem == MemKind::T { 4 } else { *wl as usize };
-                fail((0..words).any(|i| word_enabled(mflags, i)))?;
-                if (0..words).any(|i| word_enabled(mflags, i)) {
+                let enabled = |i| {
+                    if *mem == MemKind::T {
+                        t_word_enabled(mflags, i)
+                    } else {
+                        word_enabled(mflags, i)
+                    }
+                };
+                fail((0..words).any(enabled))?;
+                if (0..words).any(enabled) {
                     if let Some(t) = self.tracer.borrow_mut().as_mut() {
                         let a = if *mem == MemKind::T {
                             cycle as u32
@@ -888,7 +937,7 @@ impl Machine {
                 if *mem == MemKind::T {
                     let p = &mut self.pes[pe];
                     for i in 0..4 {
-                        if word_enabled(mflags, i) {
+                        if t_word_enabled(mflags, i) {
                             p.t[cycle * 4 + i] = merge_word(p.t[cycle * 4 + i], bus[i], mflags, i);
                         }
                     }
@@ -905,10 +954,9 @@ impl Machine {
             Operand::Bar { lm1, mask, wl, .. } => {
                 let mem = if *lm1 { MemKind::Lm1 } else { MemKind::Lm0 };
                 let sel = mask.or_else(|| directive(Some(mem), false, &st));
-                if let Some(s) = sel {
-                    if self.mask_flags(pe, &s, cycle) == 0 {
-                        return Ok(());
-                    }
+                let mflags = sel.map(|s| (self.mask_flags(pe, &s, cycle), s.ll));
+                if !bar_enabled(mflags, *wl) {
+                    return Ok(());
                 }
                 fail(true)?;
                 let value = bar_word(&bus, *wl);
@@ -945,9 +993,7 @@ impl Machine {
                 if let Some(t) = self.tracer.borrow_mut().as_mut() {
                     t.pe(pe, cycle, "omr", true, Some(*entry as u32), &[f as u32]);
                 }
-                let p = &mut self.pes[pe];
-                let e = &mut p.mask[*entry as usize];
-                *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+                self.pes[pe].write_mask(*entry as usize, cycle, f);
             }
             other => return Err(ExecError::Unsupported(format!("write to {other:?}"))),
         }
@@ -1399,9 +1445,7 @@ impl Machine {
                 self.fwd_error[fwd_index(kind)] = if present {
                     None
                 } else if kind == FwdKind::Mreadf {
-                    for pe in &mut self.pes {
-                        pe.mreadf = [[0; 4]; 4];
-                    }
+                    self.implied_mread(exprs);
                     None
                 } else if kind == FwdKind::Lbf {
                     self.fwd_error[fwd_index(kind)].clone()
@@ -1596,6 +1640,31 @@ fn word_enabled(mflags: Option<(u8, bool)>, i: usize) -> bool {
                 true
             }
         }
+    }
+}
+
+/// Whether word `i` of a T write is written. T differs from the other memories under a long
+/// word mask: a cycle whose four flags are all 0 writes neither long word, not even the LSB one
+/// (measured against the official emulator, tests/pemem_reference.rs).
+fn t_word_enabled(mflags: Option<(u8, bool)>, i: usize) -> bool {
+    match mflags {
+        Some((0, false)) => false,
+        _ => word_enabled(mflags, i),
+    }
+}
+
+/// Whether a BAR write (`$mb`, `$lmb`, `$nb`, `$lnb`) happens under the given mask flags. Only
+/// the flag of the half word that holds the 12 bits counts: bits 111:96 of the bus for a word
+/// access (`$mb`), bits 79:64 for a long word access (`$lmb`), so a long word mask uses flag 2
+/// or flag 0 and a two long word mask flag 3 or flag 2 (official emulator,
+/// tests/pemem_reference.rs).
+fn bar_enabled(mflags: Option<(u8, bool)>, wl: u8) -> bool {
+    // half word index from the MSB: 1 = bits 111:96, 3 = bits 79:64
+    let h = if wl == 1 { 1 } else { 3 };
+    match mflags {
+        None => true,
+        Some((f, true)) => (f >> (3 - h / 2)) & 1 == 1,
+        Some((f, false)) => (f >> (3 - h)) & 1 == 1,
     }
 }
 
@@ -2145,6 +2214,9 @@ impl Machine {
     /// Reads the raw elements of an operand for mwrite / matrix-vector input, applying the
     /// sign inversion, precision extension and rounding options. Values keep their bit pattern,
     /// because block-float values must not be normalized.
+    /// Reads `n` elements of format `f` from an operand, applying `-`, `e` and `r`. With
+    /// `signed_zero` (the `?mwrite` input), `e` keeps the sign of a zero: the official emulator
+    /// writes `-0` as `0x8000...` (tests/matrix_reference.rs).
     fn read_raw_elems(
         &self,
         pe: usize,
@@ -2152,6 +2224,7 @@ impl Machine {
         f: Fmt,
         n: usize,
         cycle: usize,
+        signed_zero: bool,
     ) -> Result<Vec<u64>, ExecError> {
         let bus = self.read_raw(pe, op, cycle)?;
         let (neg, ext, rnd) = match op {
@@ -2174,7 +2247,12 @@ impl Machine {
                 let v = if raw_fmt == f {
                     r
                 } else {
-                    float::encode(f, float::decode(raw_fmt, r))
+                    match float::decode(raw_fmt, r) {
+                        float::Val::Zero { neg: true } if ext && signed_zero => {
+                            1 << (f.width() - 1)
+                        }
+                        d => float::encode(f, d),
+                    }
                 };
                 if neg {
                     v ^ (1 << (f.width() - 1))
@@ -2218,12 +2296,14 @@ impl Machine {
             for c in 0..4 {
                 let mut elems: Vec<u64> = Vec::with_capacity(per_pe * 4);
                 for p in 0..4 {
-                    elems.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[0], f, per_pe, c)?);
+                    elems.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[0], f, per_pe, c, true)?);
                 }
                 let nrows = if two_rows { 2 } else { 1 };
                 for k in 0..nrows {
+                    // The row of a two-row write is rounded down to even (the official
+                    // emulator ignores bit 0; the assembler accepts an odd row).
                     let row = if two_rows {
-                        (*addr as usize + 2 * c) % rows + k
+                        ((*addr as usize & !1) + 2 * c) % rows + k
                     } else {
                         (*addr as usize + c) % rows
                     };
@@ -2267,50 +2347,13 @@ impl Machine {
         let mut bus = vec![[[0u32; 4]; 4]; self.pes.len()];
         if self.tracer.borrow().is_none() {
             let mats = &self.mats;
-            bus.par_chunks_mut(4)
-                .enumerate()
-                .try_for_each(|(mab, chunk)| -> Result<(), ExecError> {
-                    for c in 0..4 {
-                        for p in 0..4 {
-                            let vals: Vec<u64> = match prec {
-                                Prec::D => vec![mat_get_face(
-                                    &mats[mab],
-                                    side,
-                                    prec,
-                                    p,
-                                    (*addr as usize + c) % rows,
-                                )],
-                                Prec::H => {
-                                    let c0 = (*addr as usize + 2 * c) % rows;
-                                    let mut v: Vec<u64> = (0..4)
-                                        .map(|k| {
-                                            mat_get_face(&mats[mab], side, prec, 4 * p + k, c0)
-                                        })
-                                        .collect();
-                                    v.extend((0..4).map(|k| {
-                                        mat_get_face(
-                                            &mats[mab],
-                                            side,
-                                            prec,
-                                            4 * p + k,
-                                            (c0 + 1) % rows,
-                                        )
-                                    }));
-                                    v
-                                }
-                                _ => {
-                                    let col = (*addr as usize + c) % rows;
-                                    vec![
-                                        mat_get_face(&mats[mab], side, prec, 2 * p, col),
-                                        mat_get_face(&mats[mab], side, prec, 2 * p + 1, col),
-                                    ]
-                                }
-                            };
-                            chunk[p][c] = pack(&vals, f.width());
-                        }
+            bus.par_chunks_mut(4).enumerate().for_each(|(mab, chunk)| {
+                for c in 0..4 {
+                    for p in 0..4 {
+                        chunk[p][c] = mread_bus(&mats[mab], side, prec, *addr as usize, p, c);
                     }
-                    Ok(())
-                })?;
+                }
+            });
             return Ok(Output {
                 bus,
                 flags: vec![[0; 4]; self.pes.len()],
@@ -2382,8 +2425,9 @@ impl Machine {
                 DOUBLE,
                 if round { SINGLE } else { DOUBLE },
             ),
-            Prec::F => (float::BF_SINGLE, SINGLE, SINGLE, SINGLE),
-            Prec::G => (float::BF_PSEUDO, SINGLE, SINGLE, SINGLE),
+            // `r` rounds f and g outputs to half (official emulator, tests/matrix_reference.rs).
+            Prec::F => (float::BF_SINGLE, SINGLE, SINGLE, if round { HALF } else { SINGLE }),
+            Prec::G => (float::BF_PSEUDO, SINGLE, SINGLE, if round { HALF } else { SINGLE }),
             Prec::H => (
                 float::BF_HALF,
                 HALF,
@@ -2408,9 +2452,9 @@ impl Machine {
                 let mut x: Vec<u64> = Vec::new();
                 let mut yv: Vec<Val> = Vec::new();
                 for p in 0..4 {
-                    x.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[1], fx, nx, c)?);
+                    x.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[1], fx, nx, c, false)?);
                     if kind == MauKind::Fma {
-                        let raw = self.read_raw_elems(mab * 4 + p, &e.srcs[2], fy, ny, c)?;
+                        let raw = self.read_raw_elems(mab * 4 + p, &e.srcs[2], fy, ny, c, false)?;
                         yv.extend(raw.into_iter().map(|r| float::decode(fy, r)));
                     } else {
                         yv.extend((0..ny).map(|_| Val::Zero { neg: false }));
@@ -3001,14 +3045,20 @@ fn write_pe<M: MemWrite>(
             } else {
                 *wl as usize
             };
-            let any = (0..words).any(|i| word_enabled(mflags, i));
+            let any = (0..words).any(|i| {
+                if *mem == MemKind::T {
+                    t_word_enabled(mflags, i)
+                } else {
+                    word_enabled(mflags, i)
+                }
+            });
             fail(any)?;
             if !any {
                 return Ok(());
             }
             if *mem == MemKind::T {
                 for i in 0..4 {
-                    if word_enabled(mflags, i) {
+                    if t_word_enabled(mflags, i) {
                         p.t[cycle * 4 + i] = merge_word(p.t[cycle * 4 + i], bus[i], mflags, i);
                     }
                 }
@@ -3025,10 +3075,9 @@ fn write_pe<M: MemWrite>(
         Operand::Bar { lm1, mask, wl, .. } => {
             let mem = if *lm1 { MemKind::Lm1 } else { MemKind::Lm0 };
             let sel = mask.or_else(|| directive(Some(mem), false));
-            if let Some(s) = sel {
-                if mask_flags_pe(p, st, &s, cycle) == 0 {
-                    return Ok(());
-                }
+            let mflags = sel.map(|s| (mask_flags_pe(p, st, &s, cycle), s.ll));
+            if !bar_enabled(mflags, *wl) {
+                return Ok(());
             }
             fail(true)?;
             let value = bar_word(&bus, *wl);
@@ -3049,8 +3098,7 @@ fn write_pe<M: MemWrite>(
                 Some(s) => flags & mask_flags_pe(p, st, &s, cycle),
                 None => flags,
             };
-            let e = &mut p.mask[*entry as usize];
-            *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+            p.write_mask(*entry as usize, cycle, f);
         }
         other => return Err(ExecError::Unsupported(format!("write to {other:?}"))),
     }
@@ -3094,6 +3142,7 @@ fn run_fast_pe<M: MemWrite>(
                 }
             }
         }
+        p.commit_mask();
         return Ok(());
     }
     let mut buses = [[[0u32; 4]; 4]; MAX_STEP_EXPRS];
@@ -3133,7 +3182,56 @@ fn run_fast_pe<M: MemWrite>(
             }
         }
     }
+    p.commit_mask();
     Ok(())
+}
+
+/// The transposed read (precision, face: 0 X, 1 Y; always column 0) that a step without
+/// `?mread` performs (see `Machine::implied_mread`).
+pub(crate) fn implied_mread_source(exprs: &[Expr]) -> (Prec, usize) {
+    let mut prec = Prec::D;
+    for e in exprs {
+        match (&e.op, e.srcs.first(), e.dsts.first()) {
+            (Op::MatWrite { prec: p }, _, Some(Operand::Mat { y, .. }))
+            | (Op::Mau { prec: p, matrix: true, .. }, Some(Operand::Mat { y, .. }), _) => {
+                return (*p, (!*y) as usize);
+            }
+            (Op::Mau { prec: p, matrix: false, .. }, _, _)
+                if matches!(p, Prec::D | Prec::F | Prec::G | Prec::H) =>
+            {
+                prec = *p
+            }
+            _ => {}
+        }
+    }
+    (prec, 1)
+}
+
+/// The bus a transposed read of the matrix register (`?mread` of `prec` at column `addr` of
+/// face `side`) gives PE `p` of the MAB in cycle `c`.
+fn mread_bus(face: &[MatFace; 2], side: usize, prec: Prec, addr: usize, p: usize, c: usize) -> Bus {
+    let (rows, _) = mat_shape(prec);
+    let mut vals = [0u64; 8];
+    let n = match prec {
+        Prec::D => {
+            vals[0] = mat_get_face(face, side, prec, p, (addr + c) % rows);
+            1
+        }
+        Prec::H => {
+            let c0 = (addr + 2 * c) % rows;
+            for (k, v) in vals.iter_mut().enumerate() {
+                *v = mat_get_face(face, side, prec, 4 * p + k % 4, (c0 + k / 4) % rows);
+            }
+            8
+        }
+        _ => {
+            let col = (addr + c) % rows;
+            vals[0] = mat_get_face(face, side, prec, 2 * p, col);
+            vals[1] = mat_get_face(face, side, prec, 2 * p + 1, col);
+            2
+        }
+    };
+    pack(&vals[..n], prec_fmt(prec).width())
 }
 
 /// Reads one matrix element from a MAB's faces.

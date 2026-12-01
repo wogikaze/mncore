@@ -389,8 +389,18 @@ pub fn ext_product_round_up(shift: u32, a: u32, b: u32) -> bool {
     HMUL_EXT_ROUND[key >> 3] >> (key & 7) & 1 == 1
 }
 
+/// Where the matrix adder puts the addend c of a dot product (see `bf_dot`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DotGrid {
+    /// c is aligned to the grid 2^at (`align_c`).
+    pub at: i32,
+    /// The dot product is dropped (taken as zero) when the leading bit of a finite c is at
+    /// 2^drop or above.
+    pub drop: Option<i32>,
+}
+
 /// Exact dot product of block-float vectors (SDM 4.5), as a value to be added to c and rounded.
-pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<i32>) {
+pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<DotGrid>) {
     let f = bf.fmt;
     let emax = f.exp_max();
     let decode = |v: u64| {
@@ -425,7 +435,20 @@ pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<i32>) {
             None if f.exp_bits == HALF.exp_bits => 2 * bf.m + 10,
             _ => 2 * bf.m,
         } as i32;
-        Some(ca as i32 + cb as i32 - 2 * f.bias() + 2 - low)
+        // Ep: the exponent of the product of the common exponents.
+        let ep = ca as i32 + cb as i32 - 2 * f.bias();
+        // Not in the SDM: the adder drops the dot product when c is far above it,
+        // lead(c) - Ep >= 30 for h and 57 for d (official emulator, probe_mat.py of mncore-fpga
+        // WP36; tests/matrix_reference.rs). For f and g the result has c's precision, so the
+        // rule cannot show.
+        let drop = if f == HALF {
+            Some(ep + 30)
+        } else if f == DOUBLE {
+            Some(ep + 57)
+        } else {
+            None
+        };
+        Some(DotGrid { at: ep + 2 - low, drop })
     };
     let mut terms: Vec<(bool, u128, i32)> = Vec::new();
     for (&x, &y) in a.iter().zip(b) {
@@ -504,13 +527,17 @@ pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<i32>) {
 }
 
 /// Matrix FMA: rounds `dot + c` once to `out` (SDM 4.5, then the same steps as 4.3).
-pub fn mat_fma(out: Fmt, dot: (Val, Option<i32>), c: Val) -> u64 {
-    let (dot, grid) = dot;
-    let c = match grid {
-        Some(g) => align_c(c, g),
-        None => c,
+pub fn mat_fma(out: Fmt, dot: (Val, Option<DotGrid>), c: Val) -> u64 {
+    let (mut dot, grid) = dot;
+    let Some(g) = grid else {
+        return encode(out, add_exact(dot, c));
     };
-    encode(out, add_exact(dot, c))
+    if let (Some(drop), Val::Fin { sig, exp, .. }) = (g.drop, c) {
+        if exp + 127 - sig.leading_zeros() as i32 >= drop {
+            dot = Val::Zero { neg: false };
+        }
+    }
+    encode(out, add_exact(dot, align_c(c, g.at)))
 }
 
 #[cfg(test)]

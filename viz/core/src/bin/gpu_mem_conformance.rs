@@ -702,7 +702,7 @@ fn run_gpu(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, lines: &[(usize, Line)]
                     gpu.run_l1_write_line(state, &l)?;
                 }
                 if update_forward && !has_mread {
-                    gpu.clear_mreadf(state)?;
+                    gpu.implied_mread(state, exprs, &mask)?;
                 }
             }
             other => return Err(format!("line {lineno}: unsupported line {other:?}")),

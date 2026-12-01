@@ -207,7 +207,7 @@ fn run_program(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, program: &[(usize, 
                 }
                 fwd_enabled = if update_forward { fwd_written } else { [false; 4] };
                 if update_forward && !has_mread {
-                    gpu.clear_mreadf(state).expect("clear mreadf");
+                    gpu.implied_mread(state, exprs, &mask).expect("implied mread");
                 }
             }
             other => panic!("line {lineno}: unsupported line {other:?}"),

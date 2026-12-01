@@ -504,8 +504,9 @@ BAR + (T[C] if t-indirect else 0) + ADDR + ADRI*C + (WL if j and PE <= madpe els
 全カーネルが同じ `pe_word_addr` ヘルパを使う。BAR への書き込みは ALU のほか、
 MAU・L1BM→PE 転送・行列読み出しの出力先としても受け付ける（`$mb`/`$nb`、下位 12 bit）。
 `noforward` のステップでは `aluf`、`mauf`、`mreadf`、`$lbi` の更新を各カーネルの
-フラグで抑止する。CPU は行列読み出しのないステップで `mreadf` を 0 にするので、
-GPU も `zero_mreadf` カーネルで同じにする。
+フラグで抑止する。行列読み出しのないステップも MAUC 欄が表す読み出し（列 0、面と精度は
+語の命令から決まる。`machine::implied_mread_source`）で `mreadf` を書くので、GPU は
+その読み出しを `mat_read_line`（出力先 `$nowrite`）として発行する。
 
 `wait` は SDM 3.6.13 のとおりタグと同時発行を検証する。MV はこのバックエンドでも
 発行時に完了する（CPU `Sim` と公式エミュレータと同じ）ため、先行する MV は同じ
@@ -656,7 +657,8 @@ cd viz/core
 - 単精度 MAU は「下位部分積を落とした積 + 格子に揃えた c」の正確な和を double の
   TwoSum で作り、タイだけ誤差の符号で丸める高速経路を持つ（非正規化・inf は 128 bit 経路）。
   `gpu_vfma` がタイの起きやすい入力を含めて CPU と全ビット比較する。
-- 途中の `clear_mreadf` は観測されないので、最終状態に必要な最後の 1 回だけ残す。
+- 行列読み出しのないステップの `mreadf` の読み出しは、次に `$mreadf` を読むステップの直前か、
+  プログラムの最後にだけ発行する（それ以外では観測されない）。
 
 `mnist_train_step.vsm`（1,395 words）の 1 run（`--replay 1000`、RTX 3060）:
 
@@ -720,3 +722,18 @@ mncore-fpga の docs/divergences.md の項目 3〜7、14、15 を CPU シミュ�
 
 `gpu_run_program` は `d set` の行を初期状態として読む（CPU モデルで適用した PE メモリと L1BM を GPU に
 転送する）。`tests/float_reference` の 12 本は `program` エンジンで CPU シミュレータと全状態が一致した。
+
+## mncore-fpga で見つかった差異の反映（2026-12-01）
+
+CPU シミュレータの PE メモリと行列の修正（`tests/pemem_reference.rs`、
+`tests/matrix_reference.rs`）を GPU にも入れた。
+
+- 長語マスクで全フラグ 0 のサイクルの T への書き込みは何も書かない。`$mb`/`$lmb` へのマスク付き
+  書き込みは 12 ビットを含む半語のフラグだけで決まる（`alu_write_dst`、`write_pe_bus`）。
+- ステップ内で書いたマスクレジスタは次のステップから使う。式の中では `$omr` の出力先を最後に
+  書き、ステップの中ではマスクレジスタを使う式を、マスクレジスタを書く式より先に実行する
+  （`omr_destinations_last`、`order_step`）。
+- 行列読み出しのないステップの `mreadf`（上記。`noforward` のステップの後も forwarding
+  レジスタを読める）、行列積の積を捨てる規則（h 30、d 57。`bf_dot_dev`）、f / g の行列積の
+  `r`（半精度に丸める）、`?mwrite` の `e` でのゼロの符号、h の 2 行書き込みの行の偶数化。
+  `gpu_mem_conformance` と `gpu_train` も行列読み出しのないステップで同じ読み出しを行う。
