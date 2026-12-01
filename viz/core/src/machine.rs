@@ -2403,8 +2403,9 @@ impl Machine {
                 DOUBLE,
                 if round { SINGLE } else { DOUBLE },
             ),
-            Prec::F => (float::BF_SINGLE, SINGLE, SINGLE, SINGLE),
-            Prec::G => (float::BF_PSEUDO, SINGLE, SINGLE, SINGLE),
+            // `r` rounds f and g outputs to half (official emulator, tests/matrix_reference.rs).
+            Prec::F => (float::BF_SINGLE, SINGLE, SINGLE, if round { HALF } else { SINGLE }),
+            Prec::G => (float::BF_PSEUDO, SINGLE, SINGLE, if round { HALF } else { SINGLE }),
             Prec::H => (
                 float::BF_HALF,
                 HALF,

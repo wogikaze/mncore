@@ -12,6 +12,8 @@
 //! - `mat_rw_mix`: an h two-row `?mwrite` to an odd row writes from the even row below.
 //! - `mfma_hr`, `dmfma_drop`: the matrix adder drops the dot product when c is far above it
 //!   (h: lead(c) - Ep >= 30, d: >= 57).
+//! - `fmmulr`, `gmmulr`, `fmfmar` (block-float rows from `fbfn` / `gbfn`): `r` rounds f and g
+//!   matrix products to half, two halves in the upper word of each long word.
 mod common;
 
 #[test]
@@ -25,6 +27,9 @@ fn matrix_register_and_matrix_mau_match_the_official_emulator() {
             "mat_rw_mix",
             "mfma_hr",
             "dmfma_drop",
+            "fmmulr",
+            "gmmulr",
+            "fmfmar",
         ],
     );
 }
