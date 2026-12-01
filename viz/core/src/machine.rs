@@ -577,6 +577,9 @@ impl Machine {
 
     /// Executes one PE statement.
     pub fn step(&mut self, exprs: &[Expr]) -> Result<(), ExecError> {
+        if !exprs.iter().any(|e| matches!(e.op, Op::L2(crate::blockop::L2Op::Dars))) {
+            self.blocks.dars_run = None;
+        }
         if self.topo.lm < Topology::FULL.lm || self.topo.grf < Topology::FULL.grf {
             self.check_pe_ranges(exprs)?;
         }
@@ -651,6 +654,13 @@ impl Machine {
             };
             outputs.push((e, out));
         }
+        // When the PE-to-L1BM and the L2BM-to-L1BM parts of a word write the same L1BM long
+        // word, each cycle writes the PE side first and then the L2BM side, whatever the order
+        // of the expressions in the VSM line (machine code has no order; measured with the
+        // official emulator).
+        block_writes
+            .l1bm
+            .sort_by_key(|&(_, _, _, c, ei)| (c, matches!(exprs[ei as usize].op, Op::L2(_))));
         let new_lbi = block_writes.lbi.take();
         if let Some(t) = self.tracer.borrow_mut().as_mut() {
             for &(b, a, v, c, ei) in &block_writes.l1bm {
@@ -659,15 +669,21 @@ impl Machine {
             }
         }
         self.blocks.apply(block_writes);
+        // $lbi keeps its value across steps without a PE-to-L1BM transfer. A turnaround-only
+        // step (`l1bmm $lbi ...` alone) still makes a one-long-word PE-to-L1BM transfer of zero
+        // into $lbi: the MSB plane becomes 0 and the LSB plane is kept (measured with the
+        // official emulator on words the assembler would not place back to back).
         if !noforward {
-            match new_lbi {
-                Some(l) => {
-                    self.blocks.lbi = l;
-                    self.blocks.lbi_error = None;
-                }
-                None => {
-                    self.blocks.lbi_error =
-                        Some("the previous step had no PE-to-L1BM transfer".into())
+            if let Some(l) = new_lbi {
+                self.blocks.lbi = l;
+            } else if exprs
+                .iter()
+                .any(|e| matches!(e.srcs.first(), Some(Operand::L1bm { addr: None, .. })))
+            {
+                for cycles in &mut self.blocks.lbi {
+                    for plane in cycles.iter_mut() {
+                        plane[..64].fill(0);
+                    }
                 }
             }
         }

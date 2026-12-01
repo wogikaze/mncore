@@ -1192,6 +1192,27 @@ pub fn l1_write_line_from_expr(expr: &Expr) -> Option<L1WriteLine> {
     })
 }
 
+/// The PE-to-L1BM transfer of zero that a turnaround-only step makes into `$lbi` (MSB plane 0,
+/// LSB plane kept; `Machine::step`), as an L1BM write to run after the step's expressions, or
+/// `None` if the step is not turnaround-only or is a noforward step. It is a one-long-word
+/// gather into `$lbi` (every MAB, so all 64 MSB positions) with a zero-flush of every cycle.
+pub fn turnaround_zero_line(exprs: &[Expr]) -> Option<L1WriteLine> {
+    let reads_lbi = exprs
+        .iter()
+        .any(|e| matches!(e.srcs.first(), Some(Operand::L1bm { addr: None, .. })));
+    let transfers = exprs
+        .iter()
+        .any(|e| matches!(e.op, Op::L1(_)) && matches!(e.dsts.first(), Some(Operand::L1bm { .. })));
+    if !reads_lbi || transfers || exprs.iter().any(|e| matches!(e.op, Op::Noforward)) {
+        return None;
+    }
+    let lines = crate::vsm::parse("l1bmd/0000 $lr0v $lbi").ok()?;
+    let crate::vsm::Line::Pe(zero) = &lines.first()?.1 else {
+        return None;
+    };
+    l1_write_line_from_expr(&zero[0])
+}
+
 /// Device memory of an MV operand: 0 PDM, 1 DRAM, 2 L2BM. A group or l2b of
 /// `MV_GROUP_NONE` means that the operand did not name one (CPU: all groups,
 /// or the first group depending on the opcode; see `mv_line_from_mv`).
@@ -1521,6 +1542,40 @@ pub struct L2Line {
     pub mask: u8,
     /// L2B number of `l2bmdars` (0 or 1).
     pub l2b: u8,
+}
+
+/// Tracks runs of consecutive `l2bmdars` words (`Blocks::l2_dar`): in a later word of a run
+/// the official emulator keeps the DAR write address, the DAR buffer read address and the L2B
+/// of the first word. m words keep a run, every other j word ends it. Call `step` for every PE
+/// line (before its expressions), `end` for every nop line, and `apply` to every `L2Line`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DarsRun(Option<u8>);
+
+impl DarsRun {
+    pub fn step(&mut self, exprs: &[Expr]) {
+        if !exprs.iter().any(|e| matches!(e.op, Op::L2(L2Op::Dars))) {
+            self.0 = None;
+        }
+    }
+
+    pub fn end(&mut self) {
+        self.0 = None;
+    }
+
+    /// Turns an `l2bmdars` line after the first of a run into one that keeps the DAR addresses
+    /// (`a1` = `u32::MAX`, see `l2_line_body`) and reads the first word's L2B.
+    pub fn apply(&mut self, l: &mut L2Line) {
+        if l.op != 5 {
+            return;
+        }
+        match self.0 {
+            Some(first) => {
+                l.l2b = first;
+                l.a1 = u32::MAX;
+            }
+            None => self.0 = Some(l.l2b),
+        }
+    }
 }
 
 pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {

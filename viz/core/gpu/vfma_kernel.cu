@@ -1503,7 +1503,9 @@ __device__ __forceinline__ void l2_line_body(
     int op, unsigned a0, unsigned a1, int l1b, int mask, int l2b) {
     if (op == 5) {
         // l2bmdars: 64 long words per cycle from one L2B of each group become
-        // 128 address words (MSB half first) in that group's DAR buffer.
+        // 128 address words (MSB half first) in that group's DAR buffer. a1 =
+        // 0xffffffff marks a later word of a run of consecutive l2bmdars words,
+        // which keeps the DAR write and buffer read addresses (blocks.rs).
         if (idx >= 4 * 4 * 64) return;
         int i = idx % 64;
         int g = (idx / 64) % 4;
@@ -1512,7 +1514,7 @@ __device__ __forceinline__ void l2_line_body(
             l2bm[(g * 2 + l2b) * 32768 + (a0 + (unsigned)cyc * 64 + (unsigned)i) % 32768];
         darbuf[g * 512 + cyc * 128 + 2 * i] = (unsigned)(v >> 32);
         darbuf[g * 512 + cyc * 128 + 2 * i + 1] = (unsigned)v;
-        if (idx == 0) {
+        if (idx == 0 && a1 != 0xffffffffu) {
             dar_addr[0] = a1;
             dar_addr[1] = 0;
         }

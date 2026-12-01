@@ -10,9 +10,9 @@ CPU の `Sim` と GPU の `gpu_run_program` が同じ VSM を実行し、最終�
 | ALU | 全 32 opcode（zero/imm を含む）。`d/f/g/h/l/i/s`、unsigned、入力 `r`/`e`、zero-flush、複数出力（8 個まで）、OMR/T/BAR 出力、`msl`/`msr`、`bfe`/`bfn` 全精度・`hbfn/<n>`/`hbfe/<n>`、`lrelud`/`lreluo`/`ilrelud`。入力の `$mb`/`$nb` 加算・T 間接・`j` も全カーネルで対応 | `$lbf`・forwarding の全ソース（ALU/MAU/行列/L1BM 書き込み）、最大 16 出力（`issue::check` により同一メモリ種別への複数出力は不可）、`hbfn/<n>` の n が 6..9 外。ALU の `e` は CPU と同じく no-op（SDM 3.6.12 は `r` のみ定義） |
 | MAU | ベクトル MAU D/F/G/H の fma/mul/add/passa（u/d/round、neg/e/r、wl 1/2/4、LM/GRF/T/forwarding、nowrite、マスク/flush、T/OMR/複数出力）。matrix MAU D/F/G/H（mwrite/mread 含む）。`gpu_mau_conformance` 133 設定・7,640 行 | 不正 block-float 入力のエラー再現、matrix write のマスク（SDM に無い） |
 | 行列 | D/F/G/H の write/read、matrix MAU、row wrap、neg/e/r、nowrite、複数 PE 出力、マスク/flush、T/OMR/BAR | 不正 block-float 入力のエラー、matrix MAU BAR 出力の conformance（乱数が BF 不正になりやすい） |
-| L1BM | 全形式（1/2 長語、M4 系、全 RRN と `r`/`e`、`l1bmd` の分配・結合、`$lbi`、BAR/T/j、BAR 出力、`$lbf`/`$aluf`/`$mauf`/`$mreadf` ソース） | forwarding 無効時のエラー再現 |
-| L2BM | 全形式（Bcast/Bcast2/Distrib/Gather/FromL1b/Reduce/Reduce2/Imcast、全 RRN、全 L1B 集合）と `l2bmdars`/`l2bmdarw`（DAR/DARBUF） | なし |
-| MV | 全 25 基本モード（mvnop、mvp の全組み合わせと並列形、mvb/mvb2/mvb4、mvd の 4 方向、mvr/mvr2/mvr4 の全 RRN）、DRAM 間接参照（`$di`、`nd`、送受信両方の間接） | DRAM 間接参照の `nd` 省略時の公式エミュレータとの差（下記） |
+| L1BM | 全形式（1/2 長語、M4 系、全 RRN と `r`/`e`、`l1bmd` の分配・結合、`$lbi`（折り返しの読み出しだけの語が MSB 面を 0 にする規則を含む。`turnaround_zero_line`）、BAR/T/j、BAR 出力、`$lbf`/`$aluf`/`$mauf`/`$mreadf` ソース） | forwarding 無効時のエラー再現 |
+| L2BM | 全形式（Bcast/Bcast2/Distrib/Gather/FromL1b/Reduce/Reduce2/Imcast、全 RRN、全 L1B 集合）と `l2bmdars`/`l2bmdarw`（DAR/DARBUF。連続する `l2bmdars` の語の規則は `DarsRun`） | 同じ語の PE → L1BM と L2BM → L1BM が同じ L1BM 長語に書くときのサイクルごとの順序（CPU はサイクルごとに PE 側、L2BM 側の順に書く。GPU は命令式の順に書く） |
+| MV | 全 25 基本モード（mvnop、mvp の全組み合わせと並列形、mvb/mvb2/mvb4、mvd の 4 方向、mvr/mvr2/mvr4 の全 RRN）、DRAM 間接参照（`$di`、`nd`、送受信両方の間接） | なし（`nd` 省略時の DRAM 間接参照は下記） |
 | オペランド | ALU/MAU/L1BM/行列の直接 Mem、Forward（`aluf`/`mauf`/`mreadf`）、固定値 6 種、T、WL 1/2/4、複数出力、`r`/`e`、zero-flush、単一行マスク・`mask` ディレクティブ、`$mb`/`$nb` の読み書き、T 間接、`j`/madpe | `$lbf`、`hbfn` の範囲外 `<n>`、行列マスク、forwarding 無効時のエラー再現 |
 | 制御 | nop、mask、noforward、wait、forwarding 有効/無効の追跡（無効な forward 読み出しは CPU と同じく実行前に失敗） | エラーメッセージ文言の一致 |
 
@@ -46,14 +46,16 @@ SDM 3.5.6 の本文はアドレス語の単位を「6 長語」と書くが、�
 chunk i (16 長語) の DRAM アドレス = 16 * (DAR[(M + i/N) % 1024] + i % N)
 ```
 
-を使う（`nd` 省略時は `16 * DAR[(M + i) % 1024]`）。DAR のエントリ自体は 32 bit で、
+を使う（`nd` 省略時は N が無限大で `16 * (DAR[M] + i)`）。DAR のエントリ自体は 32 bit で、
 L2BM の 1 長語が 2 アドレス語（MSB が偶数番地）になる。
 この解釈は、DAR を使う `problems/challenge/16.count-up` を CPU `Sim` と公式エミュレータで
 実行し、84,000 値が一致することで確認した。
 
-公式エミュレータは `nd` を省略した `$di` を受け付けるが、その場合 DRAM アクセスを
-行わない（観測）。SDM は「N は無限大」と定義しているため、本実装は SDM に従って
-`DAR[M+i]` を使う。`nd0` は CPU と同じくエラーにする。
+公式エミュレータは `nd` を省略した `$di` で、すべてのチャンクにエントリ M を使い、
+オフセットをチャンク番号だけ進める（`mvp` の読み書きと `mvb` で、DAR のエントリを
+離れた値にして確認。`tests/mv_indirect_reference.rs`）。SDM 3.5.6 の本文
+（「アドレスは DAR[M + i]」）はこれと異なる読み方になるが、公式エミュレータに合わせた。
+`nd0` は CPU と同じくエラーにする。
 
 ## 複数命令式の 1 ステップ実行
 
