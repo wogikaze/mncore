@@ -205,10 +205,35 @@ pub struct Pe {
     /// Mask register entries 1 to 15 (index 0 unused). Bits 4c..4c+3 hold cycle c's flags,
     /// with bit 3 of each nibble for the MSB element.
     pub mask: [u16; 16],
+    /// Mask register entries written in the current step. A mask register written in a step is
+    /// used by masks from the next step on (SDM 3.6.2), so writes go here and `commit_mask`
+    /// moves them to `mask` when the step ends.
+    mask_next: [u16; 16],
+    mask_dirty: bool,
     pub aluf: [Bus; 4],
     pub mauf: [Bus; 4],
     pub mreadf: [Bus; 4],
     pub lbf: [Bus; 4],
+}
+
+impl Pe {
+    /// Writes cycle `cycle`'s flags of mask register entry `entry`, visible from the next step.
+    fn write_mask(&mut self, entry: usize, cycle: usize, f: u8) {
+        if !self.mask_dirty {
+            self.mask_next = self.mask;
+            self.mask_dirty = true;
+        }
+        let e = &mut self.mask_next[entry];
+        *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+    }
+
+    /// Ends a step: the mask registers written in it become visible.
+    fn commit_mask(&mut self) {
+        if self.mask_dirty {
+            self.mask = self.mask_next;
+            self.mask_dirty = false;
+        }
+    }
 }
 
 impl Default for Pe {
@@ -218,6 +243,8 @@ impl Default for Pe {
             bar0: 0,
             bar1: 0,
             mask: [0; 16],
+            mask_next: [0; 16],
+            mask_dirty: false,
             aluf: [[0; 4]; 4],
             mauf: [[0; 4]; 4],
             mreadf: [[0; 4]; 4],
@@ -769,6 +796,7 @@ impl Machine {
                 });
             }
         }
+        self.pes.par_iter_mut().for_each(Pe::commit_mask);
         Ok(())
     }
 
@@ -857,8 +885,15 @@ impl Machine {
                 let sel = mask.or_else(|| directive(Some(*mem), false, &st));
                 let mflags = sel.map(|s| (self.mask_flags(pe, &s, cycle), s.ll));
                 let words = if *mem == MemKind::T { 4 } else { *wl as usize };
-                fail((0..words).any(|i| word_enabled(mflags, i)))?;
-                if (0..words).any(|i| word_enabled(mflags, i)) {
+                let enabled = |i| {
+                    if *mem == MemKind::T {
+                        t_word_enabled(mflags, i)
+                    } else {
+                        word_enabled(mflags, i)
+                    }
+                };
+                fail((0..words).any(enabled))?;
+                if (0..words).any(enabled) {
                     if let Some(t) = self.tracer.borrow_mut().as_mut() {
                         let a = if *mem == MemKind::T {
                             cycle as u32
@@ -871,7 +906,7 @@ impl Machine {
                 if *mem == MemKind::T {
                     let p = &mut self.pes[pe];
                     for i in 0..4 {
-                        if word_enabled(mflags, i) {
+                        if t_word_enabled(mflags, i) {
                             p.t[cycle * 4 + i] = merge_word(p.t[cycle * 4 + i], bus[i], mflags, i);
                         }
                     }
@@ -888,10 +923,9 @@ impl Machine {
             Operand::Bar { lm1, mask, wl, .. } => {
                 let mem = if *lm1 { MemKind::Lm1 } else { MemKind::Lm0 };
                 let sel = mask.or_else(|| directive(Some(mem), false, &st));
-                if let Some(s) = sel {
-                    if self.mask_flags(pe, &s, cycle) == 0 {
-                        return Ok(());
-                    }
+                let mflags = sel.map(|s| (self.mask_flags(pe, &s, cycle), s.ll));
+                if !bar_enabled(mflags, *wl) {
+                    return Ok(());
                 }
                 fail(true)?;
                 let value = bar_word(&bus, *wl);
@@ -928,9 +962,7 @@ impl Machine {
                 if let Some(t) = self.tracer.borrow_mut().as_mut() {
                     t.pe(pe, cycle, "omr", true, Some(*entry as u32), &[f as u32]);
                 }
-                let p = &mut self.pes[pe];
-                let e = &mut p.mask[*entry as usize];
-                *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+                self.pes[pe].write_mask(*entry as usize, cycle, f);
             }
             other => return Err(ExecError::Unsupported(format!("write to {other:?}"))),
         }
@@ -1582,6 +1614,31 @@ fn word_enabled(mflags: Option<(u8, bool)>, i: usize) -> bool {
                 true
             }
         }
+    }
+}
+
+/// Whether word `i` of a T write is written. T differs from the other memories under a long
+/// word mask: a cycle whose four flags are all 0 writes neither long word, not even the LSB one
+/// (measured against the official emulator, tests/pemem_reference.rs).
+fn t_word_enabled(mflags: Option<(u8, bool)>, i: usize) -> bool {
+    match mflags {
+        Some((0, false)) => false,
+        _ => word_enabled(mflags, i),
+    }
+}
+
+/// Whether a BAR write (`$mb`, `$lmb`, `$nb`, `$lnb`) happens under the given mask flags. Only
+/// the flag of the half word that holds the 12 bits counts: bits 111:96 of the bus for a word
+/// access (`$mb`), bits 79:64 for a long word access (`$lmb`), so a long word mask uses flag 2
+/// or flag 0 and a two long word mask flag 3 or flag 2 (official emulator,
+/// tests/pemem_reference.rs).
+fn bar_enabled(mflags: Option<(u8, bool)>, wl: u8) -> bool {
+    // half word index from the MSB: 1 = bits 111:96, 3 = bits 79:64
+    let h = if wl == 1 { 1 } else { 3 };
+    match mflags {
+        None => true,
+        Some((f, true)) => (f >> (3 - h / 2)) & 1 == 1,
+        Some((f, false)) => (f >> (3 - h)) & 1 == 1,
     }
 }
 
@@ -2962,14 +3019,20 @@ fn write_pe<M: MemWrite>(
             } else {
                 *wl as usize
             };
-            let any = (0..words).any(|i| word_enabled(mflags, i));
+            let any = (0..words).any(|i| {
+                if *mem == MemKind::T {
+                    t_word_enabled(mflags, i)
+                } else {
+                    word_enabled(mflags, i)
+                }
+            });
             fail(any)?;
             if !any {
                 return Ok(());
             }
             if *mem == MemKind::T {
                 for i in 0..4 {
-                    if word_enabled(mflags, i) {
+                    if t_word_enabled(mflags, i) {
                         p.t[cycle * 4 + i] = merge_word(p.t[cycle * 4 + i], bus[i], mflags, i);
                     }
                 }
@@ -2986,10 +3049,9 @@ fn write_pe<M: MemWrite>(
         Operand::Bar { lm1, mask, wl, .. } => {
             let mem = if *lm1 { MemKind::Lm1 } else { MemKind::Lm0 };
             let sel = mask.or_else(|| directive(Some(mem), false));
-            if let Some(s) = sel {
-                if mask_flags_pe(p, st, &s, cycle) == 0 {
-                    return Ok(());
-                }
+            let mflags = sel.map(|s| (mask_flags_pe(p, st, &s, cycle), s.ll));
+            if !bar_enabled(mflags, *wl) {
+                return Ok(());
             }
             fail(true)?;
             let value = bar_word(&bus, *wl);
@@ -3010,8 +3072,7 @@ fn write_pe<M: MemWrite>(
                 Some(s) => flags & mask_flags_pe(p, st, &s, cycle),
                 None => flags,
             };
-            let e = &mut p.mask[*entry as usize];
-            *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+            p.write_mask(*entry as usize, cycle, f);
         }
         other => return Err(ExecError::Unsupported(format!("write to {other:?}"))),
     }
@@ -3055,6 +3116,7 @@ fn run_fast_pe<M: MemWrite>(
                 }
             }
         }
+        p.commit_mask();
         return Ok(());
     }
     let mut buses = [[[0u32; 4]; 4]; MAX_STEP_EXPRS];
@@ -3094,6 +3156,7 @@ fn run_fast_pe<M: MemWrite>(
             }
         }
     }
+    p.commit_mask();
     Ok(())
 }
 
