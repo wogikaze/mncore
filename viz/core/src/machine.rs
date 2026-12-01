@@ -760,11 +760,7 @@ impl Machine {
                     .filter(|o| o.fwd == Some(k))
                     .collect();
                 self.fwd_error[fwd_index(k)] = if mine.is_empty() && k == FwdKind::Mreadf {
-                    // With no matrix read, the official emulator exposes zero on mreadf
-                    // rather than a disabled-producer error. nop/noforward still preserve it.
-                    for pe in &mut self.pes {
-                        pe.mreadf = [[0; 4]; 4];
-                    }
+                    self.implied_mread(exprs);
                     None
                 } else if mine.is_empty() && k == FwdKind::Lbf {
                     // Encoded-word experiments retain the last L1BM-to-PE value
@@ -798,6 +794,40 @@ impl Machine {
         }
         self.pes.par_iter_mut().for_each(Pe::commit_mask);
         Ok(())
+    }
+
+    /// Updates `$mreadf` in a step without `?mread` (and not nop or noforward). The MAUC fields
+    /// of every word describe a transposed read of the matrix register, and the official
+    /// emulator performs it and writes `$mreadf` even when the word has no `?mread`. The fields
+    /// the assembler leaves are: column 0, the precision of the word's MAU or `?mwrite`
+    /// instruction (d without one), and the face opposite the one a matrix MAU instruction or
+    /// `?mwrite` uses (Y without one). So `zero $nowrite` reads like `dmread $ly0`,
+    /// `fvpassa` like `fmread $ly0` and `hmwrite ... $lx2` like `hmread $lly0`
+    /// (tests/matrix_reference.rs).
+    fn implied_mread(&mut self, exprs: &[Expr]) {
+        let mut prec = Prec::D;
+        let mut side = 1;
+        for e in exprs {
+            match (&e.op, e.srcs.first(), e.dsts.first()) {
+                (Op::MatWrite { prec: p }, _, Some(Operand::Mat { y, .. }))
+                | (Op::Mau { prec: p, matrix: true, .. }, Some(Operand::Mat { y, .. }), _) => {
+                    prec = *p;
+                    side = (!*y) as usize;
+                    break;
+                }
+                (Op::Mau { prec: p, matrix: false, .. }, _, _) => prec = *p,
+                _ => {}
+            }
+        }
+        if !matches!(prec, Prec::D | Prec::F | Prec::G | Prec::H) {
+            prec = Prec::D;
+        }
+        let Machine { pes, mats, .. } = self;
+        pes.par_iter_mut().enumerate().for_each(|(pe, p)| {
+            for c in 0..4 {
+                p.mreadf[c] = mread_bus(&mats[pe / 4], side, prec, 0, pe % 4, c);
+            }
+        });
     }
 
     /// Mask flags (4 bits, bit 3 = MSB element) of an entry for one PE and cycle.
@@ -1417,9 +1447,7 @@ impl Machine {
                 self.fwd_error[fwd_index(kind)] = if present {
                     None
                 } else if kind == FwdKind::Mreadf {
-                    for pe in &mut self.pes {
-                        pe.mreadf = [[0; 4]; 4];
-                    }
+                    self.implied_mread(exprs);
                     None
                 } else if kind == FwdKind::Lbf {
                     self.fwd_error[fwd_index(kind)].clone()
@@ -2164,6 +2192,9 @@ impl Machine {
     /// Reads the raw elements of an operand for mwrite / matrix-vector input, applying the
     /// sign inversion, precision extension and rounding options. Values keep their bit pattern,
     /// because block-float values must not be normalized.
+    /// Reads `n` elements of format `f` from an operand, applying `-`, `e` and `r`. With
+    /// `signed_zero` (the `?mwrite` input), `e` keeps the sign of a zero: the official emulator
+    /// writes `-0` as `0x8000...` (tests/matrix_reference.rs).
     fn read_raw_elems(
         &self,
         pe: usize,
@@ -2171,6 +2202,7 @@ impl Machine {
         f: Fmt,
         n: usize,
         cycle: usize,
+        signed_zero: bool,
     ) -> Result<Vec<u64>, ExecError> {
         let bus = self.read_raw(pe, op, cycle)?;
         let (neg, ext, rnd) = match op {
@@ -2193,7 +2225,12 @@ impl Machine {
                 let v = if raw_fmt == f {
                     r
                 } else {
-                    float::encode(f, float::decode(raw_fmt, r))
+                    match float::decode(raw_fmt, r) {
+                        float::Val::Zero { neg: true } if ext && signed_zero => {
+                            1 << (f.width() - 1)
+                        }
+                        d => float::encode(f, d),
+                    }
                 };
                 if neg {
                     v ^ (1 << (f.width() - 1))
@@ -2237,12 +2274,14 @@ impl Machine {
             for c in 0..4 {
                 let mut elems: Vec<u64> = Vec::with_capacity(per_pe * 4);
                 for p in 0..4 {
-                    elems.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[0], f, per_pe, c)?);
+                    elems.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[0], f, per_pe, c, true)?);
                 }
                 let nrows = if two_rows { 2 } else { 1 };
                 for k in 0..nrows {
+                    // The row of a two-row write is rounded down to even (the official
+                    // emulator ignores bit 0; the assembler accepts an odd row).
                     let row = if two_rows {
-                        (*addr as usize + 2 * c) % rows + k
+                        ((*addr as usize & !1) + 2 * c) % rows + k
                     } else {
                         (*addr as usize + c) % rows
                     };
@@ -2286,50 +2325,13 @@ impl Machine {
         let mut bus = vec![[[0u32; 4]; 4]; self.pes.len()];
         if self.tracer.borrow().is_none() {
             let mats = &self.mats;
-            bus.par_chunks_mut(4)
-                .enumerate()
-                .try_for_each(|(mab, chunk)| -> Result<(), ExecError> {
-                    for c in 0..4 {
-                        for p in 0..4 {
-                            let vals: Vec<u64> = match prec {
-                                Prec::D => vec![mat_get_face(
-                                    &mats[mab],
-                                    side,
-                                    prec,
-                                    p,
-                                    (*addr as usize + c) % rows,
-                                )],
-                                Prec::H => {
-                                    let c0 = (*addr as usize + 2 * c) % rows;
-                                    let mut v: Vec<u64> = (0..4)
-                                        .map(|k| {
-                                            mat_get_face(&mats[mab], side, prec, 4 * p + k, c0)
-                                        })
-                                        .collect();
-                                    v.extend((0..4).map(|k| {
-                                        mat_get_face(
-                                            &mats[mab],
-                                            side,
-                                            prec,
-                                            4 * p + k,
-                                            (c0 + 1) % rows,
-                                        )
-                                    }));
-                                    v
-                                }
-                                _ => {
-                                    let col = (*addr as usize + c) % rows;
-                                    vec![
-                                        mat_get_face(&mats[mab], side, prec, 2 * p, col),
-                                        mat_get_face(&mats[mab], side, prec, 2 * p + 1, col),
-                                    ]
-                                }
-                            };
-                            chunk[p][c] = pack(&vals, f.width());
-                        }
+            bus.par_chunks_mut(4).enumerate().for_each(|(mab, chunk)| {
+                for c in 0..4 {
+                    for p in 0..4 {
+                        chunk[p][c] = mread_bus(&mats[mab], side, prec, *addr as usize, p, c);
                     }
-                    Ok(())
-                })?;
+                }
+            });
             return Ok(Output {
                 bus,
                 flags: vec![[0; 4]; self.pes.len()],
@@ -2427,9 +2429,9 @@ impl Machine {
                 let mut x: Vec<u64> = Vec::new();
                 let mut yv: Vec<Val> = Vec::new();
                 for p in 0..4 {
-                    x.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[1], fx, nx, c)?);
+                    x.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[1], fx, nx, c, false)?);
                     if kind == MauKind::Fma {
-                        let raw = self.read_raw_elems(mab * 4 + p, &e.srcs[2], fy, ny, c)?;
+                        let raw = self.read_raw_elems(mab * 4 + p, &e.srcs[2], fy, ny, c, false)?;
                         yv.extend(raw.into_iter().map(|r| float::decode(fy, r)));
                     } else {
                         yv.extend((0..ny).map(|_| Val::Zero { neg: false }));
@@ -3158,6 +3160,33 @@ fn run_fast_pe<M: MemWrite>(
     }
     p.commit_mask();
     Ok(())
+}
+
+/// The bus a transposed read of the matrix register (`?mread` of `prec` at column `addr` of
+/// face `side`) gives PE `p` of the MAB in cycle `c`.
+fn mread_bus(face: &[MatFace; 2], side: usize, prec: Prec, addr: usize, p: usize, c: usize) -> Bus {
+    let (rows, _) = mat_shape(prec);
+    let mut vals = [0u64; 8];
+    let n = match prec {
+        Prec::D => {
+            vals[0] = mat_get_face(face, side, prec, p, (addr + c) % rows);
+            1
+        }
+        Prec::H => {
+            let c0 = (addr + 2 * c) % rows;
+            for (k, v) in vals.iter_mut().enumerate() {
+                *v = mat_get_face(face, side, prec, 4 * p + k % 4, (c0 + k / 4) % rows);
+            }
+            8
+        }
+        _ => {
+            let col = (addr + c) % rows;
+            vals[0] = mat_get_face(face, side, prec, 2 * p, col);
+            vals[1] = mat_get_face(face, side, prec, 2 * p + 1, col);
+            2
+        }
+    };
+    pack(&vals[..n], prec_fmt(prec).width())
 }
 
 /// Reads one matrix element from a MAB's faces.
