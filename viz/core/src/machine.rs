@@ -653,6 +653,13 @@ impl Machine {
             };
             outputs.push((e, out));
         }
+        // When the PE-to-L1BM and the L2BM-to-L1BM parts of a word write the same L1BM long
+        // word, each cycle writes the PE side first and then the L2BM side, whatever the order
+        // of the expressions in the VSM line (machine code has no order; measured with the
+        // official emulator).
+        block_writes
+            .l1bm
+            .sort_by_key(|&(_, _, _, c, ei)| (c, matches!(exprs[ei as usize].op, Op::L2(_))));
         let new_lbi = block_writes.lbi.take();
         if let Some(t) = self.tracer.borrow_mut().as_mut() {
             for &(b, a, v, c, ei) in &block_writes.l1bm {
