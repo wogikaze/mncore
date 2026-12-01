@@ -14,6 +14,8 @@
 //!   (h: lead(c) - Ep >= 30, d: >= 57).
 //! - `fmmulr`, `gmmulr`, `fmfmar` (block-float rows from `fbfn` / `gbfn`): `r` rounds f and g
 //!   matrix products to half, two halves in the upper word of each long word.
+//! - `mwrite_hr`: `hmwrite` with `r` rounds the singles to half with the ALU `r` rule (no flush
+//!   to zero, -0 and the mantissa of infinity kept).
 mod common;
 
 #[test]
@@ -28,6 +30,7 @@ fn matrix_register_and_matrix_mau_match_the_official_emulator() {
             "mfma_hr",
             "dmfma_drop",
             "fmmulr",
+            "mwrite_hr",
             "gmmulr",
             "fmfmar",
         ],

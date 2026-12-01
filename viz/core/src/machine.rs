@@ -2246,6 +2246,10 @@ impl Machine {
             .map(|r| {
                 let v = if raw_fmt == f {
                     r
+                } else if rnd && f == HALF {
+                    // The same field-wise rounding as the ALU `r` (no flush, -0 and the mantissa
+                    // of infinity kept; tests/matrix_reference/mwrite_hr).
+                    float::round_single_to_half(r)
                 } else {
                     match float::decode(raw_fmt, r) {
                         float::Val::Zero { neg: true } if ext && signed_zero => {

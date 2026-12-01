@@ -2369,6 +2369,9 @@ __device__ __forceinline__ void mat_read_elems(
         unsigned long long x;
         if (same_fmt(raw, f)) {
             x = v[i];
+        } else if (s.rnd && mau_is_half(f)) {
+            // The ALU `r` rule (machine.rs read_raw_elems).
+            x = round_single_to_half_dev(v[i]);
         } else {
             Val dv = decode(raw, v[i]);
             // ?mwrite (machine.rs read_raw_elems): `e` keeps the sign of a zero.
