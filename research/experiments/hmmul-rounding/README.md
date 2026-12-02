@@ -19,7 +19,7 @@ SDM 4.5 は、拡張表現の因子が 1 つ（2 つ）の積を加算前に 6�
 - 12 ビットシフトは 9 ビット全部に依存する。
 
 そこで測定した表をそのまま実装に持たせた（`make_table.py` →
-`viz/core/src/hmul_ext_round.bin`、33,792 バイト。`float::ext_product_round_up`）。
+`simulator/core/src/hmul_ext_round.bin`、33,792 バイト。`float::ext_product_round_up`）。
 SDK 0.9 のエミュレータでもランダムな 8,640 組が表と一致する。
 
 ## 2. y（加数）を揃える格子
@@ -42,7 +42,7 @@ python3 hmmul_diff.py --op hmmulr --runs 5 --seed 124 --sdk  # SDK 0.9（Docker�
 | `hmmul`/`hmmulr`（各 5,120 出力、SDK 0.9） | 0 件の差 |
 | MLSDK の add・softmax・matmul・MLP 順伝播・MLP 学習ステップ（各 3 入力、SDK 0.9、`../mlsdk-diff`） | 0 件の差 |
 
-`viz/core/tests/hmmul_reference.rs` は、エミュレータの `hmfma`/`hmmulr` 出力 1,200 件で回帰を防ぐ。
+`simulator/core/tests/hmmul_reference.rs` は、エミュレータの `hmfma`/`hmmulr` 出力 1,200 件で回帰を防ぐ。
 
 `--sdk` は SDK 0.9 のツールを `mncore-sdk-minimal:0.9` イメージ内で動かす
 （`../mlsdk-diff/sdk_run.sh`、ホストの glibc では動かないため）。イメージは

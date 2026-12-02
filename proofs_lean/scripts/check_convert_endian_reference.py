@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
-CORE = REPO / "viz" / "core"
+CORE = REPO / "simulator" / "core"
 JUDGE = REPO / "judge" / "judge-py"
 ANSWER = REPO / "problems" / "challenge" / "12.convert-endian" / "answer.vsm"
 

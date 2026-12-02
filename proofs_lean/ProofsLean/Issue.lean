@@ -1,7 +1,7 @@
 import Std
 import ProofsLean.IntegerALU
 
-/- Abstracts the PE-expression issue predicates in viz/core/src/issue.rs
+/- Abstracts the PE-expression issue predicates in simulator/core/src/issue.rs
 (`check`, corresponding to SDM 3.6.4). This is only the issue checker layer:
 the VSM parser must still be proved to produce complete and faithful records,
 and execution legality has further rules outside this module. -/

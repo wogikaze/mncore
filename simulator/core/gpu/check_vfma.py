@@ -5,7 +5,7 @@ Generate the vectors first:
 
     cargo run --release --bin vfma_vectors -- 1000000 target/vfma_vectors.bin
 
-Then run this script from viz/core. It needs the WSL driver (libcuda.so.1) and the
+Then run this script from simulator/core. It needs the WSL driver (libcuda.so.1) and the
 NVRTC library shipped with the PyTorch CUDA wheels. Override the paths with
 CUDA_LIB and NVRTC_LIB.
 """

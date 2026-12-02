@@ -6,9 +6,9 @@ Usage: gen.py [--seeds S,...] [--emu DIR] [--out DIR] [--sim PATH] [FAMILY ...]
 
 Each family and seed writes `<out>/<family>-<seed>.vsm` (random inputs with `d set`, the
 instructions, `d get`) and `<out>/<family>-<seed>.dmp` (the official emulator's `d get` output,
-reduced to the location and the raw values, which is what `emu::parse_dump` reads). viz/core/tests/float_reference.rs replays the programs on the
+reduced to the location and the raw values, which is what `emu::parse_dump` reads). simulator/core/tests/float_reference.rs replays the programs on the
 simulator and compares every value. With --sim the script also runs the simulator binary
-(`viz/core/target/release/difftest_file`) and prints the number of differing values.
+(`simulator/core/target/release/difftest_file`) and prints the number of differing values.
 
 Families (mncore-fpga docs/divergences.md entries in brackets):
   alu_r    ALU `r` input rounding, single to half, in s and h instructions [3]
@@ -38,7 +38,7 @@ if not os.path.exists(EMU):
     if _common:
         EMU = os.path.join(os.path.dirname(os.path.abspath(os.path.join(ROOT, _common))),
                            "judge/judge-py/mncore2_emuenv")
-OUT = os.path.join(ROOT, "viz/core/tests/float_reference")
+OUT = os.path.join(ROOT, "simulator/core/tests/float_reference")
 
 FMT = {"d": (11, 52), "s": (8, 23), "h": (6, 9)}
 
@@ -337,7 +337,7 @@ FAMILIES = {
 }
 
 
-# Seeds of the programs recorded in viz/core/tests/float_reference.
+# Seeds of the programs recorded in simulator/core/tests/float_reference.
 SEEDS = {"alu_r": [1, 2, 3], "mau_d": [1, 2], "mau_f": [1, 2, 3], "mau_h": [1, 2, 3], "l1bm": [1]}
 
 

@@ -7,7 +7,7 @@
 //!
 //! The full sweep is slow (roughly two seconds per case because the emulator
 //! starts per case), so it is `#[ignore]`d and run by
-//! `viz/core/scripts/check-conformance.sh` and by CI. A representative subset
+//! `simulator/core/scripts/check-conformance.sh` and by CI. A representative subset
 //! runs by default, so a regression is caught by an ordinary `cargo test`.
 
 use std::path::{Path, PathBuf};

@@ -8,7 +8,7 @@ through the single-precision MAU, and the emulator accepts it. This module
 records, in Lean, why the repository's bit-level float model cannot reproduce
 that value: `ProofsLean.MNCore.SingleFMA.decode` flushes every exponent-zero
 pattern to `.zero`, i.e. it models flush-to-zero and no subnormals
-(`viz/core/src/float.rs` says the same: "no subnormals and no NaN"), while every
+(`simulator/core/src/float.rs` says the same: "no subnormals and no NaN"), while every
 admissible input word of `4.mul7` **is** an exponent-zero (subnormal) pattern.
 
 Consequently, in this model, a float multiply of an admissible input word by

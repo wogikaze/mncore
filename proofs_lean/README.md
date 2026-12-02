@@ -663,7 +663,7 @@ python3 proofs_lean/scripts/catalog.py
 
 この実験で既存Rustシミュレータの誤りを発見した。長語マスクが全ゼロの場合も
 下位長語は書き込まれるが、以前の実装は旧値を保持していた。非ゼロの旧値と新値により
-12件の不一致を再現し、Leanモデル、`viz/core/src/machine.rs`、数値仕様メモを修正した。
+12件の不一致を再現し、Leanモデル、`simulator/core/src/machine.rs`、数値仕様メモを修正した。
 当時の誤った`referenceBinary`というラベルと「measured」というコメントは撤回し、
 `evidence/masks/initial-simulator-assumption/`にコードと失敗記録を保存した。
 これはマニュアルと公式バイナリの差ではなく、ローカルモデルの誤りだった。
@@ -673,7 +673,7 @@ Rust回帰テストも768観測すべてを再生する。有限一致は全ISA�
 python3 proofs_lean/scripts/check_mask_reference.py \
   --output proofs_lean/evidence/masks/reference.json
 python3 proofs_lean/scripts/catalog.py
-cargo test --manifest-path viz/core/Cargo.toml --test mask_reference
+cargo test --manifest-path simulator/core/Cargo.toml --test mask_reference
 ```
 
 `ForwardingProbe.lean`と`check_forwarding_reference.py`は、ALU/MAU/行列転置読み出し/L1BM転送の
@@ -718,7 +718,7 @@ python3 proofs_lean/scripts/catalog.py
 python3 proofs_lean/scripts/check_lbf_encoded_reference.py \
   --output proofs_lean/evidence/lbf-encoded/reference.json
 python3 proofs_lean/scripts/catalog.py
-cargo test --release --manifest-path viz/core/Cargo.toml --test lbf_encoded_reference
+cargo test --release --manifest-path simulator/core/Cargo.toml --test lbf_encoded_reference
 ```
 
 `audit.json` は全73問の実行済み解の上限と形式的下限を分離する。

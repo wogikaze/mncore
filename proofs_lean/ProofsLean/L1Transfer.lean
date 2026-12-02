@@ -2,7 +2,7 @@ import ProofsLean.IntegerALU
 import ProofsLean.ParsedIntegerStep
 import ProofsLean.RRN
 
-/- L1BM transfer semantics mirroring `viz/core/src/blocks.rs`. This models one
+/- L1BM transfer semantics mirroring `simulator/core/src/blocks.rs`. This models one
 L1B bank and the paired turnaround updates for modeled transfers; PE destination
 writes, masks, multi-bank issue, and issue timing remain separate obligations. -/
 namespace ProofsLean.MNCore.L1Transfer

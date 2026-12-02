@@ -1,6 +1,6 @@
 # MN-Core 2 数値演算・実行の実測メモ
 
-`viz/core` のシミュレータが公式エミュレータ（`gpfn3_package_main`）とビット単位で一致するように、仕様（SDM）に書かれていない挙動を実験で確かめた記録である。
+`simulator/core` のシミュレータが公式エミュレータ（`gpfn3_package_main`）とビット単位で一致するように、仕様（SDM）に書かれていない挙動を実験で確かめた記録である。
 
 一次資料は公式の開発者マニュアル（SDM）とする。
 README のリンク先の PDF を `judge/sdm/` に置いている（git 管理外）。
@@ -16,7 +16,7 @@ README のリンク先の PDF を `judge/sdm/` に置いている（git 管理�
 | `difftest_file <file.vsm>` | 1つの VSM ファイル（`d set` / `d get` を含んでよい）を両方で実行して比べる |
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin difftest_fuzz -- 10 1 40
 ```
 

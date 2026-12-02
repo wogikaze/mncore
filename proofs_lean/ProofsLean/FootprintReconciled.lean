@@ -33,7 +33,7 @@ This module records three things.
 3. The same field-level frame for `.nop` and `.mv` lines.
 
 The executor evidence is `executeIntegerProducerInstructionLine` in
-`ProofsLean/WholeMachineStep.lean` and `viz/core/src/machine.rs`
+`ProofsLean/WholeMachineStep.lean` and `simulator/core/src/machine.rs`
 (`if !noforward { ... self.blocks.lbi ... }`,
 `if !noforward { ... fwd_error / forwarding payload ... }`).
 -/

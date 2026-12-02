@@ -1,6 +1,6 @@
 //! Inventory parser fallbacks in the 73 checked-in problem answers.
 //!
-//! Run from the repository with `cargo run --manifest-path viz/core/Cargo.toml
+//! Run from the repository with `cargo run --manifest-path simulator/core/Cargo.toml
 //! --bin parser_gap_scan`; the JSON output is an audit input, not a proof that
 //! the answer corpus covers every accepted ISA spelling.
 

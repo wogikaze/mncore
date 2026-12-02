@@ -155,7 +155,7 @@ fn main() {
     let mut steps_limit: Option<usize> = None;
     let mut once = false;
     let mut reset_mats = true;
-    let mut program_path = "viz/core/benchmarks/mnist_train_step.vsm".to_string();
+    let mut program_path = "simulator/core/benchmarks/mnist_train_step.vsm".to_string();
     let mut init_path = format!("{dir}/init_dram.bin");
     let mut out_path = format!("{dir}/final_dram.bin");
     // `jit` (default): one compiled launch per step with the batches resident

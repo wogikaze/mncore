@@ -1,4 +1,4 @@
-// Types of the trace produced by the simulator (viz/core/src/api.rs).
+// Types of the trace produced by the simulator (simulator/core/src/api.rs).
 
 export type Loc =
   | 'lm0' | 'lm1' | 'grf0' | 'grf1' | 't'

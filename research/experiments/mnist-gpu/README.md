@@ -17,7 +17,7 @@ block-float（pseudo-single）で、256 項の和で桁落ちするため。学�
 ## JIT エンジン（2026-11-25）
 
 `gpu_train` の既定は `--engine jit` になった。プログラムを 1 つのカーネルに JIT
-コンパイルし（`viz/core/src/gpu/jit.rs`）、全バッチを最初に GPU に置いて、各ステップは
+コンパイルし（`simulator/core/src/gpu/jit.rs`）、全バッチを最初に GPU に置いて、各ステップは
 バッチを DRAM へ写すカーネル 1 回と本体の起動 1 回だけにする。
 
 | 経路 | 1 step | 100 epoch | test accuracy |
@@ -26,18 +26,18 @@ block-float（pseudo-single）で、256 項の和で桁落ちするため。学�
 | `--engine jit` | 3.26 ms | 76 秒 | 92.27% |
 
 30 step 後の DRAM は `lines` と `jit` でビット単位で一致する。初回だけ NVRTC の
-コンパイルに数分かかり、以後は `viz/core/target/gpu-jit-cache` のキャッシュを使う。
+コンパイルに数分かかり、以後は `simulator/core/target/gpu-jit-cache` のキャッシュを使う。
 
 ## 直したもの
 
-1. `viz/core` の `--replay`: capture 中に `cuCtxSynchronize` が呼ばれて落ちていた。
+1. `simulator/core` の `--replay`: capture 中に `cuCtxSynchronize` が呼ばれて落ちていた。
    capture 中だけ `sync` を no-op にした（`gpu.rs`）。
 2. `fx_export/operators/gemm_impls/gemm_tra_16_256_16.py`: 行列レジスタ X4 を
    書かずに読んでいた。前段の forward が残した値が入り、fc2_weight の勾配が
    全要素 ~12,370 に飽和していた（1 step で fc2.weight が -123 になる）。
    Gemm の冒頭で X/Y をゼロクリアする。
    - 修正後、公式エミュレータ 1 step の fc2.weight は PyTorch と 2.8e-4 一致。
-3. 実データを流すドライバ `viz/core/src/bin/gpu_train.rs` を追加。
+3. 実データを流すドライバ `simulator/core/src/bin/gpu_train.rs` を追加。
    - VSM はパラメータを DRAM の同じアドレスに in-place で更新するので、
      graph を launch する前に input/target だけ upload すればよい。
 
@@ -52,7 +52,7 @@ judge/judge-py/mncore2_emuenv/assemble3 --instruction-mode flat \
   < research/experiments/mnist-gpu/train/train_fixed.vsm > /dev/null
 
 # 3. 100 epoch（JIT で約 80 秒、初回はコンパイルに数分）
-cargo run --release --manifest-path viz/core/Cargo.toml --bin gpu_train -- \
+cargo run --release --manifest-path simulator/core/Cargo.toml --bin gpu_train -- \
   research/experiments/mnist-gpu --epochs 100 \
   --program research/experiments/mnist-gpu/train/train_fixed.vsm
 

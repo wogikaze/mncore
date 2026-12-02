@@ -12,7 +12,7 @@ VSM プログラムが MN-Core 2 のメモリ階層の中でデータをどう�
 ## サイトを動かす
 
 ```sh
-cd viz/wasm && wasm-pack build --release --target web   # WebAssembly を作る
+cd simulator/wasm && wasm-pack build --release --target web   # WebAssembly を作る
 cd ../web
 npm install
 npm run sync-problems   # ../../problems をサイトにコピーする（git 管理外）
@@ -30,7 +30,7 @@ npm run dev             # http://localhost:5173
 - Story：スクロールに合わせて、ReLU、DRAM からの分配、行列積を順に解説する。
 
 ```sh
-cd viz/web
+cd simulator/web
 npm run check   # svelte-check + tsc
 npm test        # 来歴ウォークの回帰テスト
 npm run build   # 静的サイトのビルド
@@ -41,7 +41,7 @@ npm run build   # 静的サイトのビルド
 公式のアセンブラとエミュレータ（`judge/`、`setup_judge.sh` で取得）を使う。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo test --release
 cargo run --release --bin difftest_prog -- ../../problems/39.matmul-trb-pkg-lmdram-256-1024-16  # 問題を公式エミュレータと比較
 cargo run --release --bin difftest_fuzz -- 10 1 40   # ランダムな命令列で比較

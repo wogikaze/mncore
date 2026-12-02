@@ -31,7 +31,7 @@ destination list out of a successful run is available.
    `problems/challenge/*/answer.vsm` and `problems/*/answer.vsm` actually use
    *and* that support integer execution, both steps are definitional, so
    `alu_<name>_<precision>_executionRequest` is proved by `rfl`.  (The mnemonic
-   set was mapped through `viz/core/src/vsm.rs`, not by grepping Lean: e.g.
+   set was mapped through `simulator/core/src/vsm.rs`, not by grepping Lean: e.g.
    `dvpassa` is a MAU op, `msl`/`msr` are untyped and never integer requests,
    and `hbfe` is BFE, not an integer ALU op.)
 2. **Branch provenance.**  `toDirectMaskedIntegerAccessesInLine?_alu_unary` and

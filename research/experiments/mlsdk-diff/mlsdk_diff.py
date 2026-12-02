@@ -10,7 +10,7 @@ is filled with random values of its dtype (half and float in a moderate range,
 ints small), the program runs, and every range is read back with `d get` on both
 sides. The SDK assembler and emulator run in the mncore-sdk-minimal:0.9 image
 (MNCORE_SDK_RUN, default research/experiments/mlsdk-diff/sdk_run.sh); the simulator is
-viz/core/target/release/sim_run, which reads the same `r` DRAM records.
+simulator/core/target/release/sim_run, which reads the same `r` DRAM records.
 """
 import argparse
 import os
@@ -22,7 +22,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-SIM_RUN = os.path.join(ROOT, "viz/core/target/release/sim_run")
+SIM_RUN = os.path.join(ROOT, "simulator/core/target/release/sim_run")
 SDK_RUN = os.environ.get("MNCORE_SDK_RUN", os.path.join(ROOT, "research/experiments/mlsdk-diff/sdk_run.sh"))
 TMP_ROOT = os.environ.get("MNCORE_TMP", os.path.expanduser("~/dl/tmp"))
 GROUPS = 4

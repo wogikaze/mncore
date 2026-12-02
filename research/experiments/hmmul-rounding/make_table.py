@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds viz/core/src/hmul_ext_round.bin from exhaustive emulator measurements.
+"""Builds simulator/core/src/hmul_ext_round.bin from exhaustive emulator measurements.
 
 Input: the three files written by exhaust.py (one line `e o bits` per pair of
 mantissas, `bits` the single-precision hmmul output of the single product):

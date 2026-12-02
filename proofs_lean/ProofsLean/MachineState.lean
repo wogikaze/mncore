@@ -55,7 +55,7 @@ def InitialStateUnspecified : State → Prop := fun _ => True
 theorem every_state_is_currently_admissible (state : State) :
     InitialStateUnspecified state := trivial
 
-/-- Zeroed PE register files used by `viz/core/src/machine.rs::Machine::new`.
+/-- Zeroed PE register files used by `simulator/core/src/machine.rs::Machine::new`.
 Untouched LM/GRF/T and mask-register locations all read as zero there. -/
 def zeroInitialPERegisterFiles : PEMemory.IntegerRegisterFiles where
   lm0 := fun _ => 0

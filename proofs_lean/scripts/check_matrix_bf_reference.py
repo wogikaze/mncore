@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
-CORE = REPO / "viz/core"
+CORE = REPO / "simulator/core"
 EVIDENCE = ROOT / "evidence/matrix-bf"
 
 FORMATS = {
@@ -100,7 +100,7 @@ def main() -> None:
     report = {
         "schema_version": 1,
         "evidence_kind": "finite_matrix_block_float_dot_fma_differential",
-        "reference": "viz/core Rust float::bf_dot + mat_fma",
+        "reference": "simulator/core Rust float::bf_dot + mat_fma",
         "cases": len(expected),
         "matched": len(expected) - len(differences),
         "differences": differences,

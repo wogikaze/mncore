@@ -28,7 +28,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 CHALLENGE_EMU = os.path.join(ROOT, "judge/judge-py/mncore2_emuenv")
-SIM_RUN = os.path.join(ROOT, "viz/core/target/release/sim_run")
+SIM_RUN = os.path.join(ROOT, "simulator/core/target/release/sim_run")
 # Wrapper that runs an SDK 0.9 tool inside the SDK image; temporary files must
 # live under /home so that the container sees them.
 SDK_RUN = os.environ.get("MNCORE_SDK_RUN", os.path.join(ROOT, "research/experiments/mlsdk-diff/sdk_run.sh"))

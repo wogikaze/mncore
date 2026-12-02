@@ -11,10 +11,10 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-VSM = (REPO / "viz/core/src/vsm.rs").read_text()
-ISSUE = (REPO / "viz/core/src/issue.rs").read_text()
-BLOCK = (REPO / "viz/core/src/blockop.rs").read_text()
-MV = (REPO / "viz/core/src/mv.rs").read_text()
+VSM = (REPO / "simulator/core/src/vsm.rs").read_text()
+ISSUE = (REPO / "simulator/core/src/issue.rs").read_text()
+BLOCK = (REPO / "simulator/core/src/blockop.rs").read_text()
+MV = (REPO / "simulator/core/src/mv.rs").read_text()
 LEAN = (REPO / "proofs_lean/ProofsLean/Issue.lean").read_text()
 
 

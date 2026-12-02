@@ -131,7 +131,7 @@ The original Challenge's [judge archive](https://mncore-challenge.preferred.jp/j
 can also be used via `--judge /path/to/judge/judge-py/judge.py`.
 The runner adapts older testcase output separators in a temporary copy.
 
-`npm run sync-problems` in `viz/web` includes both problem sets in the visualizer.
+`npm run sync-problems` in `simulator/web` includes both problem sets in the visualizer.
 
 ### Low-level tools
 

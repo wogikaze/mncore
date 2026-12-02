@@ -1,10 +1,10 @@
 # 縮小トポロジ
 
-Rust シミュレータ（`viz/core`）は、実チップより小さい構成でも動く。
+Rust シミュレータ（`simulator/core`）は、実チップより小さい構成でも動く。
 L2B・L1B・MAB の数と各メモリの容量を実行時に指定する。
 FPGA に縮小構成の MN-Core 2 を作るとき（nano20k の共通契約 §3）の正解を作るためのもの。
 
-- 実装: `viz/core/src/topology.rs`（`Topology`）
+- 実装: `simulator/core/src/topology.rs`（`Topology`）
 - 使い方: `Sim::with_topology(topo)`、`sim_run --topology ...`、`difftest_file --topology ...`
 - 既定は実チップ（`Topology::FULL`）。既定構成の動作は、トポロジ対応の前と変わらない（下の「既定構成」）。
 
@@ -117,10 +117,10 @@ L1BM / L2BM / PDM / DRAM の検査は実行中に順番に行うので、報告�
 | MV 命令 | 一般には一致しない |
 
 `Topology::contains` と `Topology::restrict` は、全構成のダンプから縮小構成の範囲の値を切り出す。
-`viz/core/tests/topology.rs` が、手書きの命令列と `problems/` の全問題について、この一致を確かめる。
+`simulator/core/tests/topology.rs` が、手書きの命令列と `problems/` の全問題について、この一致を確かめる。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo test --release --test topology                  # 手書きの命令列、意味の確認、代表的な問題
 cargo test --release --test topology -- --ignored --nocapture   # 全問題 × 7 構成（数分）
 ```

@@ -25,7 +25,7 @@ CPU の `Sim` と GPU の `gpu_run_program` が同じ VSM を実行し、最終�
   GPU の全メモリを比較する。現在 697 case。詳細は
   [gpu-backend.md](gpu-backend.md#メモリパスの適合テストgpu_mem_conformance)。
   ```sh
-  cd viz/core
+  cd simulator/core
   cargo run --release --bin gpu_mem_conformance
   ```
 - `gpu_l1_conformance` が L1BM の全形式を 7 section × 3 seed で比較する。
@@ -87,7 +87,7 @@ forwarding レジスタを更新する命令式も各レジスタにつき 1 つ
 | `difftest_prog` 全 73 問題 + 全 challenge 解 | 0 mismatch |
 | `cargo test --release` | 28 件通過 |
 
-全問題の比較は `viz/core/scripts/check-conformance.sh`（`--gpu` で GPU 側も）と
+全問題の比較は `simulator/core/scripts/check-conformance.sh`（`--gpu` で GPU 側も）と
 `tests/problem_conformance.rs` で回帰ガードにした。詳細は
 [gpu-backend.md](gpu-backend.md) の「検証の一本化」を参照。
 

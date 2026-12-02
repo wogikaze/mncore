@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = ROOT.parent / "viz" / "core"
+CORE = ROOT.parent / "simulator" / "core"
 
 
 def run(command: list[str], cwd: Path) -> str:

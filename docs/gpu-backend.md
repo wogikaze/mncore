@@ -9,16 +9,16 @@ NVRTC は PyTorch の CUDA wheel に同梱されている `nvidia/cuda_nvrtc/lib
 `nvcc` は不要。
 
 NVRTC は `--device-int128` を付けるとデバイスコードで `unsigned __int128` を扱える。
-これで [float.rs](../viz/core/src/float.rs) の 128 bit の仮数演算をほぼそのまま移植できる。
+これで [float.rs](../simulator/core/src/float.rs) の 128 bit の仮数演算をほぼそのまま移植できる。
 
 ## f32 vfma のプロトタイプ
 
-- [vfma_kernel.cu](../viz/core/gpu/vfma_kernel.cu) は `Fmt`、`Val`、`decode`、`round_pack`、`mul_exact`、`add_exact`、`align_c`、`vfma` を CUDA に移したもの。
-- [vfma_vectors.rs](../viz/core/src/bin/vfma_vectors.rs) はランダムな 100 万組の (a, b, c) と、CPU の `float::vfma` の結果を出力する。
-- [check_vfma.py](../viz/core/gpu/check_vfma.py) は NVRTC でコンパイルし、Driver API で実行して全ビットを比較する。
+- [vfma_kernel.cu](../simulator/core/gpu/vfma_kernel.cu) は `Fmt`、`Val`、`decode`、`round_pack`、`mul_exact`、`add_exact`、`align_c`、`vfma` を CUDA に移したもの。
+- [vfma_vectors.rs](../simulator/core/src/bin/vfma_vectors.rs) はランダムな 100 万組の (a, b, c) と、CPU の `float::vfma` の結果を出力する。
+- [check_vfma.py](../simulator/core/gpu/check_vfma.py) は NVRTC でコンパイルし、Driver API で実行して全ビットを比較する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin vfma_vectors -- 1000000 target/vfma_vectors.bin
 python3 gpu/check_vfma.py target/vfma_vectors.bin
 ```
@@ -47,11 +47,11 @@ CPU の `fvfma` は 1 行あたり約 3.8 ms（500 行のマイクロベンチ�
 
 ## Rust ラッパー
 
-[viz/core/src/gpu.rs](../viz/core/src/gpu.rs) は `libloading` で `libcuda.so.1` と NVRTC を実行時に読み、カーネルのコンパイル、コンテキスト、バッファ、起動を Rust から扱う。
-[viz/core/src/bin/gpu_vfma.rs](../viz/core/src/bin/gpu_vfma.rs) は CPU の `float::vfma` と全ビットを比較する。
+[simulator/core/src/gpu.rs](../simulator/core/src/gpu.rs) は `libloading` で `libcuda.so.1` と NVRTC を実行時に読み、カーネルのコンパイル、コンテキスト、バッファ、起動を Rust から扱う。
+[simulator/core/src/bin/gpu_vfma.rs](../simulator/core/src/bin/gpu_vfma.rs) は CPU の `float::vfma` と全ビットを比較する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_vfma -- 1000000
 ```
 
@@ -78,10 +78,10 @@ cargo run --release --bin gpu_vfma -- 1000000
 - LM0/LM1/GRF0/GRF1 の直接アドレス。
 - マスク、forwarding、T 間接、base レジスタ、neg/ext/rnd はまだ未対応。
 
-[viz/core/src/bin/gpu_mau.rs](../viz/core/src/bin/gpu_mau.rs) は同じランダム行を CPU と GPU で実行し、4 本のメモリ全体を比較する。
+[simulator/core/src/bin/gpu_mau.rs](../simulator/core/src/bin/gpu_mau.rs) は同じランダム行を CPU と GPU で実行し、4 本のメモリ全体を比較する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_mau -- 3558
 ```
 
@@ -93,7 +93,7 @@ cargo run --release --bin gpu_mau -- 3558
 
 ## VSM の MAU 行
 
-[viz/core/src/bin/gpu_vsm_mau.rs](../viz/core/src/bin/gpu_vsm_mau.rs) は VSM をパースし、f32 MAU 行のオペランドから `MauLine` を組み立てる。
+[simulator/core/src/bin/gpu_vsm_mau.rs](../simulator/core/src/bin/gpu_vsm_mau.rs) は VSM をパースし、f32 MAU 行のオペランドから `MauLine` を組み立てる。
 CPU 側は `Sim` で同じプログラムを実行し、4 本のメモリを比較する。
 
 対応しているオペランド:
@@ -104,7 +104,7 @@ CPU 側は `Sim` で同じプログラムを実行し、4 本のメモリを比�
 - T 間接、base レジスタ、`j`、`neg`/`ext`/`rnd`、マスク、forwarding はまだ不可。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_vsm_mau -- 1000
 ```
 
@@ -134,7 +134,7 @@ f32 のレーンは 2 本で、ソースの `wl` が 1 なら 2 本目は 0 と�
 `gpu_coverage` で実プログラムの MAU 行のうち何割を今のカーネルが扱えるか数えられる。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_coverage -- benchmarks/mnist_train_step.vsm
 ```
 
@@ -152,7 +152,7 @@ MAU 行は `$aluf` をソースに取れる。
 `gpu_vsm_alu` は `fpassa` と `$aluf` を使う MAU 行を交互に並べて比較する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_vsm_alu -- 1000
 ```
 
@@ -191,7 +191,7 @@ OMR は PE ごとに 16 エントリを VRAM に持ち、`ixor` のフラグ nib
 4 本のメモリと OMR を比較する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_vsm_mask -- 500
 ```
 
@@ -315,7 +315,7 @@ RRN の縮約をカーネル化し、`l2bmr<rrn>`（Reduce）、`l2bmr2<rrn>`（
 L1B 部分集合、`l2bmr2`、`l2bmi`、全 RRN を混ぜて実行し、L1BM と L2BM の全ワードを比較する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_vsm_l2red -- 512
 ```
 
@@ -369,7 +369,7 @@ PDM と DRAM をデバイスに置き、MV を 1 文 1 カーネル（`mv_line`�
 実プログラムから MV 文だけを抽出するモードがある。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_vsm_mv -- 400
 cargo run --release --bin gpu_vsm_mv -- --program benchmarks/mnist_train_step.vsm
 ```
@@ -403,7 +403,7 @@ cargo run --release --bin gpu_vsm_mv -- --program benchmarks/mnist_train_step.vs
 行列レジスタと 4 本の PE メモリを比較する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_vsm_matrix -- 100
 ```
 
@@ -420,7 +420,7 @@ cargo run --release --bin gpu_vsm_matrix -- 100
 `gpu_run_program` が `benchmarks/mnist_train_step.vsm` を GPU だけで実行する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_run_program -- benchmarks/mnist_train_step.vsm
 ```
 
@@ -479,7 +479,7 @@ zero-flush・複数出力について 142 config / 524 PE 行を生成し、CPU 
 各行の `aluf`・OMR・T を比較し、最後に LM0/LM1/GRF0/GRF1 の全ワードを比較する。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_alu_conformance
 ```
 
@@ -539,7 +539,7 @@ MV の `$di` は 16 長語ごとに DAR を引き、`nd` で同じエントリ�
 `$lbi`、BAR、PDM、DRAM、DAR、DARBUF、DAR アドレス。
 
 ```sh
-cd viz/core
+cd simulator/core
 cargo run --release --bin gpu_mem_conformance
 ```
 
@@ -607,7 +607,7 @@ WSL2 の `/dev/dxg` では `cuStreamSynchronize` が成功を返しても、そ�
 同じ種類のずれを二度見逃さないため、公式エミュレータとの比較をテストにした。
 
 ```sh
-cd viz/core
+cd simulator/core
 ./scripts/check-conformance.sh          # CPU と公式の全問題比較 + cargo test
 ./scripts/check-conformance.sh --gpu    # 上の 4 ハーネスと gpu_run_program も
 ```
@@ -680,7 +680,7 @@ JIT は定数畳み込みで C++ の未定義動作（例: `1u << 32`）が実�
 JIT 実行を 1 ブロック分、命令ごとに記録してガントチャートにする。
 
 ```sh
-cd viz/core
+cd simulator/core
 GPU_TIMELINE=/tmp/timeline.json ./target/release/gpu_run_program \
     benchmarks/mnist_train_step.vsm --engine jit
 python3 scripts/gpu_timeline_chart.py /tmp/timeline.json ../../docs/gpu-timeline.html

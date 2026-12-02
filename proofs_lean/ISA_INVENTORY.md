@@ -1,7 +1,7 @@
 # MN-Core 2 ISA inventory (source-derived, not an ISA completeness proof)
 
 This inventory records the instruction and operand model present in this repository.
-It is derived from `mncompile/machine.py` and `viz/core/src/vsm.rs`; the assembler
+It is derived from `mncompile/machine.py` and `simulator/core/src/vsm.rs`; the assembler
 manual remains authoritative. The compiler parser and simulator do not claim to
 accept/model every legal hardware encoding. `proofs_lean/coverage.json` therefore
 continues to mark exhaustive ISA coverage and full semantics as unproven.
@@ -39,7 +39,7 @@ This is a model-family summary. Numeric ranges, combinations, alignment and
 instruction-specific restrictions must be checked against the parsers and the
 manual; a family appearing here does not prove every combination legal.
 
-## Same-step issue checks implemented in `viz/core/src/issue.rs`
+## Same-step issue checks implemented in `simulator/core/src/issue.rs`
 
 - At most one expression per issue group: ALU, MAU calculation, matrix write,
   matrix read, L1BM (turnaround is operand-sensitive), L2BM, L2BM DAR write,

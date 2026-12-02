@@ -271,7 +271,7 @@
     "official_emulator_check": "scripts/check_welcome_reference.py; matched all 16 output words",
     "official_emulator_check_scope": "checked-in testcase only; not a universal proof",
     "observed_output_pe": "n0c0b0m0p0",
-    "sram_zero_initialization_source": "viz/core/src/machine.rs",
+    "sram_zero_initialization_source": "simulator/core/src/machine.rs",
     "sram_zero_initialization_source_sha256": "cc62a4f9752f070b5d4e22887770f187f30c90763e15b746c245d9d7624c5378",
     "sram_zero_initialization_evidence": "Words::get returns zero when the lazily allocated backing array is absent.",
     "state_model_scope": "Single-PE two-iinc restricted model; not connected to the all-ISA machine state or instruction transition.",
@@ -773,7 +773,7 @@
       "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
       "theorem": "ProofsLean.MNCore.Issue.projectLine_expression_count_le_ten",
       "scope": "Legal projected PE rows have at most ten expressions, from ten unique issue groups and projection-assigned distinct IDs.",
-      "evidence": "Formal consequence of Issue.groupsUnique and ParsedExpr.issueGroup being total; issue groups are mirrored from viz/core/src/issue.rs.",
+      "evidence": "Formal consequence of Issue.groupsUnique and ParsedExpr.issueGroup being total; issue groups are mirrored from simulator/core/src/issue.rs.",
       "missing": "Per-op source/destination arity constraints, finite numeric payloads, parser/assembler completeness, and finite PE line alphabet."
     },
     {
@@ -911,7 +911,7 @@
       "missing": "Directive resolution for memory targets, mask-state timing, hazards, parallel ports and universal reference conformance",
       "source_basis": [
         {
-          "source": "viz/core/src/machine.rs",
+          "source": "simulator/core/src/machine.rs",
           "sha256": "cc62a4f9752f070b5d4e22887770f187f30c90763e15b746c245d9d7624c5378"
         }
       ]
@@ -973,11 +973,11 @@
       "scope": "The Rust enum inventory is checked against Lean constructors. A separate partial executor covers supported integer ALU/zero/immediate expressions with direct PE-memory destinations, masks/flush and ordered multiple destinations; this is not full ISA semantics",
       "source_basis": [
         {
-          "source": "viz/core/src/vsm.rs",
+          "source": "simulator/core/src/vsm.rs",
           "sha256": "cf5a6a7e4d3e393c78181318a8dd800b55dd3e68fe40edcee09c9e094b80413e"
         },
         {
-          "source": "viz/core/src/issue.rs",
+          "source": "simulator/core/src/issue.rs",
           "sha256": "9470677f321c79a980a0487706c8e360777fcb5c4f3feab4d4f181e551ad9b29"
         },
         {
@@ -1048,7 +1048,7 @@
     "corrected_simulator_source_sha256": "cc62a4f9752f070b5d4e22887770f187f30c90763e15b746c245d9d7624c5378",
     "corrected_model_error": "Flags-only mask-register writes do not force invalid forwarding data",
     "open_manual_reference_difference": "Absent matrix-read output observed as zero, not a disabled-producer error",
-    "l1_to_pe_absent_source_behavior": "viz/core/src/machine.rs retains the previous LBF error and payload when no L1BM-to-PE producer is present; modeled by ProofsLean.MNCore.Forwarding.advanceReference_absent_l1ToPE_preserves",
+    "l1_to_pe_absent_source_behavior": "simulator/core/src/machine.rs retains the previous LBF error and payload when no L1BM-to-PE producer is present; modeled by ProofsLean.MNCore.Forwarding.advanceReference_absent_l1ToPE_preserves",
     "unresolved_encoding_cases": "Five whole VSM cases rejected by type inference; encoded-fragment behavior observed separately, but whole-program legality/decoding correspondence remains unproven"
   },
   "syntax_candidates": [
@@ -1809,7 +1809,7 @@
         "behavior": "Multiple recognized floating ALU producers in the same producer group return failure rather than unknown.",
         "lean_executor": "ProofsLean.MNCore.executeParsedFloatReluProducers",
         "failure_theorem": "ProofsLean.MNCore.executeParsedFloatReluProducers_multiple_fail",
-        "rust_reference": "viz/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
+        "rust_reference": "simulator/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
         "scope_limit": "This covers only duplicate expressions all selected by this producer filter; general line issue legality remains governed by Issue.checkParsedTopLine."
       }
     },
@@ -1820,14 +1820,14 @@
         "behavior": "A recognized bfn/bfe producer whose source/destination shape cannot be lowered now returns failure instead of unknown.",
         "lean_executor": "ProofsLean.MNCore.executeParsedBlockFloatAtMAB",
         "failure_theorem": "ProofsLean.MNCore.executeParsedBlockFloatAtMAB_lowering_failure",
-        "rust_reference": "viz/core/src/machine.rs::Machine::compute_bfn propagates read_alu_input errors and unsupported Machine::write errors as ExecError.",
+        "rust_reference": "simulator/core/src/machine.rs::Machine::compute_bfn propagates read_alu_input errors and unsupported Machine::write errors as ExecError.",
         "scope_limit": "This classifies lowering failures; valid block-float read/write behavior still requires whole-machine Rust differential coverage."
       },
       "alu_producer_multiplicity": {
         "behavior": "Multiple recognized block-float ALU producers in one producer group return failure rather than unknown.",
         "lean_executor": "ProofsLean.MNCore.executeParsedBlockFloatProducer",
         "failure_theorem": "ProofsLean.MNCore.executeParsedBlockFloatProducer_multiple_fail",
-        "rust_reference": "viz/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
+        "rust_reference": "simulator/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
         "scope_limit": "This covers only duplicate expressions all selected by this producer filter; general line issue legality remains governed by Issue.checkParsedTopLine."
       }
     },
@@ -1855,7 +1855,7 @@
       "area": "matrix_registers_and_matrix_operations",
       "status": "partial_whole_machine_transition",
       "source_algorithm_audit": {
-        "rust_source": "viz/core/src/machine.rs:1350-1429; viz/core/src/float.rs:192-208,310-421",
+        "rust_source": "simulator/core/src/machine.rs:1350-1429; simulator/core/src/float.rs:192-208,310-421",
         "lean_source": "proofs_lean/ProofsLean/WholeMachineStep.lean:1428-1705; proofs_lean/ProofsLean/ParsedIntegerStep.lean:2511-2587; proofs_lean/ProofsLean/RRN.lean:239-380",
         "checked_correspondences": [
           "D/F/G/H matrix logical row counts and element strides; F dot products select columns 0,2,4,6",
@@ -1870,7 +1870,7 @@
         "arithmetic_fragment_differential": {
           "evidence": "proofs_lean/evidence/matrix-bf/reference.json",
           "runner": "proofs_lean/scripts/check_matrix_bf_reference.py",
-          "reference": "viz/core/src/float.rs::bf_dot + mat_fma",
+          "reference": "simulator/core/src/float.rs::bf_dot + mat_fma",
           "cases": 584,
           "matched": 584,
           "scope": "D/F/G/H block-float dot and accumulator FMA arithmetic, including D/H output-rounding variants. Operand reading, matrix layout, row masks, PE packing, flags, poison, issue timing, and whole-machine command behavior are outside this comparison.",
@@ -1886,7 +1886,7 @@
             "ProofsLean.MNCore.executeParsedMatrixMAUAndWrites_preserves_post_mau_pe_state"
           ],
           "scope": "When the MAU producer and following matrix-write stage succeed, the combined transition preserves the PE registers, forwarding payloads and validity, and PE context produced by the MAU stage. The matrix-write-only frame theorem also covers the same fields for PE producer destinations. This establishes the corresponding state-field noninterference for the represented commit order.",
-          "issue_source": "viz/core/src/issue.rs:check rejects duplicate PE memory-bank writers and multiple mask-register writers in one issue line."
+          "issue_source": "simulator/core/src/issue.rs:check rejects duplicate PE memory-bank writers and multiple mask-register writers in one issue line."
         },
         "mau_commit_frame": {
           "lean_executor": "ProofsLean.MNCore.commitParsedMatrixMAUPEState",
@@ -1910,7 +1910,7 @@
             "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_missing_vector_operand_fails",
             "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_missing_accumulator_operand_fails"
           ],
-          "rust_reference": "viz/core/src/machine.rs::Machine::compute_mat explicitly rejects a non-matrix first source; viz/core/src/vsm.rs::parse_expr rejects too few operands before Machine::step.",
+          "rust_reference": "simulator/core/src/machine.rs::Machine::compute_mat explicitly rejects a non-matrix first source; simulator/core/src/vsm.rs::parse_expr rejects too few operands before Machine::step.",
           "scope": "For direct Lean AST inputs, malformed missing sources are classified as failure; parser-produced instructions reject insufficient source counts before execution. This does not establish complete Rust/Lean command conformance for valid matrix-MAU instructions."
         },
         "source_unknown_classification": {
@@ -1946,7 +1946,7 @@
         "source_mask_theorem": "ProofsLean.MNCore.parsedFloatMAUSourceAttrs?_memory_mask_irrelevant",
         "destination_lowering_miss_classification": {
           "behavior": "In matrix-MAU PE destination execution, flush selector, poison-enabled destination, and destination write lowering misses now return failure rather than unknown.",
-          "rust_reference": "viz/core/src/machine.rs::Machine::write returns ExecError::Unsupported for unsupported destination operands and propagates invalid write/poison conditions as execution errors.",
+          "rust_reference": "simulator/core/src/machine.rs::Machine::write returns ExecError::Unsupported for unsupported destination operands and propagates invalid write/poison conditions as execution errors.",
           "lean_source": "ProofsLean.MNCore.executeParsedMatrixMAUPEWritesAtMAB",
           "scope_limit": "This classifies known lowering failures; proving the full PE write loop and whole-line matrix-MAU transition unknown-free still requires premises for calculation outputs and legal destination forms."
         },
@@ -1991,7 +1991,7 @@
         "matrix_write_lowering_miss": {
           "theorem": "ProofsLean.MNCore.lowerParsedMatrixWrite_lowering_miss_is_failure",
           "behavior": "Any matrix-write lowering miss is a known failure, including mem/forward source forms whose address/source fields cannot be represented.",
-          "rust_reference": "viz/core/src/machine.rs::Machine::compute_mwrite propagates read_raw_elems errors as ExecError; unsupported source/destination lowering is not an epistemic unknown.",
+          "rust_reference": "simulator/core/src/machine.rs::Machine::compute_mwrite propagates read_raw_elems errors as ExecError; unsupported source/destination lowering is not an epistemic unknown.",
           "scope_limit": "Lowering itself is now proved unknown-free; readParsedMatrixWriteBuses may still be unknown only through source read or bus preparation, with enabled unresolved forwarding the confirmed live case. Prove the PE read helper and cycle/coordinate composition next.",
           "result_theorem": "ProofsLean.MNCore.lowerParsedMatrixWriteResult_never_unknown"
         },
@@ -2134,14 +2134,14 @@
         "behavior": "Multiple recognized MSL/MSR ALU producers in one producer group return failure rather than unknown.",
         "lean_executor": "ProofsLean.MNCore.executeParsedMslMsrProducers",
         "failure_theorem": "ProofsLean.MNCore.executeParsedMslMsrProducers_multiple_fail",
-        "rust_reference": "viz/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
+        "rust_reference": "simulator/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
         "scope_limit": "This covers only duplicate expressions all selected by this producer filter; PE rotation routing and general line issue legality remain separate."
       },
       "msl_msr_known_lowering_failures": {
         "behavior": "A recognized msl/msr expression whose source/destination shape cannot be lowered now returns failure instead of unknown.",
         "lean_executor": "ProofsLean.MNCore.executeParsedMslMsrAtPE",
         "failure_theorem": "ProofsLean.MNCore.executeParsedMslMsrAtPE_lowering_failure",
-        "rust_reference": "viz/core/src/machine.rs::Machine::compute_alu reads each required source through read_alu_input and propagates read errors as ExecError.",
+        "rust_reference": "simulator/core/src/machine.rs::Machine::compute_alu reads each required source through read_alu_input and propagates read errors as ExecError.",
         "scope_limit": "This classifies lowering failures; PE rotation routing, destination writes, and forwarding still need command-level Rust differential coverage."
       }
     },
@@ -2152,12 +2152,12 @@
         "behavior": "Multiple L1BM-to-PE producers in one line return failure instead of unknown after the line-level issue check.",
         "lean_executor": "ProofsLean.MNCore.executeParsedL1ToPEProducers",
         "failure_theorem": "ProofsLean.MNCore.executeParsedL1ToPEProducers_multiple_fail",
-        "rust_reference": "viz/core/src/issue.rs::group and check reject repeated L1BM/L1BM-turnaround groups and their tested implicit l1bm_emit conflict.",
+        "rust_reference": "simulator/core/src/issue.rs::group and check reject repeated L1BM/L1BM-turnaround groups and their tested implicit l1bm_emit conflict.",
         "scope_limit": "The theorem classifies multiple selected producers; valid single-producer transfer semantics still require command-level Rust differential coverage."
       },
       "combined_pe_to_l1_writes": {
         "newly_connected_case": "PE-to-L1BM mwrite, gather, and reduce producers execute in original expression order. Their PE sources read the pre-issue State, addressed L1BM writes accumulate in that order, and the latest producer replaces the turnaround contents computed from the pre-issue turnaround state, matching Rust Blocks::pe_to_l1 and BlockWrites application.",
-        "rust_evidence": "viz/core/src/issue.rs:group; viz/core/src/machine.rs:330-360; viz/core/src/blocks.rs:146-260,358-365",
+        "rust_evidence": "simulator/core/src/issue.rs:group; simulator/core/src/machine.rs:330-360; simulator/core/src/blocks.rs:146-260,358-365",
         "lean_executor": "ProofsLean.MNCore.executeParsedL1PEToL1Producers",
         "supporting_theorem": "ProofsLean.MNCore.executeParsedL1PEToL1ProducerList_two_success",
         "scope_limit": "The composition theorem assumes each individual producer succeeds; L1BM datapath layout and source operand behavior still require command-level differential conformance."
@@ -2165,7 +2165,7 @@
       "l1bm_to_pe_known_destination_failures": {
         "behavior": "A failed flush-mask resolution or PE destination lowering now returns failure instead of unknown once the transfer and destination forms have been lowered.",
         "lean_executor": "ProofsLean.MNCore.executeParsedL1ToPEAtPEs",
-        "rust_reference": "viz/core/src/machine.rs::Machine::write returns ExecError for unsupported PE destinations; mask selections are evaluated from the concrete machine mask state.",
+        "rust_reference": "simulator/core/src/machine.rs::Machine::write returns ExecError for unsupported PE destinations; mask selections are evaluated from the concrete machine mask state.",
         "scope_limit": "This classifies concrete destination-resolution failures; it does not establish L1BM transfer command conformance against Rust."
       },
       "pe_to_l1bm_known_source_failures": {
@@ -2198,7 +2198,7 @@
         "forward_source_condition": "For a forwarding source, the raw read cannot return unknown if the forwarding slot is disabled or its stateForwardingSlots value is known/poison. A valid unresolved slot can still return unknown. The state-wide forwardingSourceResolved premise composes this condition across all cycles and banks.",
         "mwrite_arbitrary_source_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1MwriteAtAllBanks_resolved_source_never_unknown",
         "mwrite_arbitrary_source_unknown_free_scope": "For any ParsedOperand source, successful mwrite/m4write lowering and forwardingSourceResolved on the read state imply the complete all-bank producer cannot return unknown. Unsupported source shapes become known failure; a valid unresolved forwarding slot is excluded by the premise.",
-        "rust_reference": "viz/core/src/vsm.rs::parse_operand separates PE-memory banks from L1BM/L2BM/OMR operands; viz/core/src/machine.rs::Machine::read_raw_untraced reports unsupported non-memory sources.",
+        "rust_reference": "simulator/core/src/vsm.rs::parse_operand separates PE-memory banks from L1BM/L2BM/OMR operands; simulator/core/src/machine.rs::Machine::read_raw_untraced reports unsupported non-memory sources.",
         "scope_limit": "The Lean failure theorem covers malformed direct AST memory banks that cannot represent a Rust PE-memory operand. Parser-produced PE-memory reads still require source-level differential conformance.",
         "gather_direct_memory_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1GatherAtAllBanks_direct_memory_never_unknown",
         "gather_direct_memory_unknown_free_scope": "For a successfully lowered gather with direct PE-memory source, MAB/PE reads compose across all four cycles and all 64 L1BM banks; the complete producer transition cannot return unknown.",
@@ -2219,7 +2219,7 @@
           "ProofsLean.MNCore.executeParsedL1GatherAtAllBanks_lowering_failure",
           "ProofsLean.MNCore.executeParsedL1ReduceAtAllBanks_lowering_failure"
         ],
-        "rust_reference": "viz/core/src/blocks.rs::Blocks::pe_to_l1 and reduce_buses return ExecError for unsupported operation/operand combinations.",
+        "rust_reference": "simulator/core/src/blocks.rs::Blocks::pe_to_l1 and reduce_buses return ExecError for unsupported operation/operand combinations.",
         "scope_limit": "The change classifies malformed or unsupported forms; valid L1BM reduction values and layouts still need command-level Rust differential coverage.",
         "reduce_direct_memory_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1ReduceAtAllBanks_direct_memory_never_unknown",
         "reduce_direct_memory_unknown_free_scope": "For successfully lowered reduce/reduce4 with direct PE-memory source, the shared gather read and reduction write generation compose across all four cycles and 64 banks. Unsupported reduction writes remain known failure; Rust command conformance and result-layout differentials remain open.",
@@ -2240,7 +2240,7 @@
       "cross_group_block_write_order": {
         "issue_groups": "PE-to-L1BM operations use l1bm or l1bm-turnaround; L2BM operations use l2bm. The issue checker permits one operation from each distinct group in a line.",
         "newly_connected_case": "PE-to-L1BM and L2BM producers now execute in source-expression order. Both read source data from the pre-issue State; their L1BM writes accumulate in that order, so an overlapping later write wins as it does in Rust BlockWrites::apply.",
-        "rust_evidence": "viz/core/src/issue.rs:group,check; viz/core/src/machine.rs:330-360; viz/core/src/blocks.rs:146-365",
+        "rust_evidence": "simulator/core/src/issue.rs:group,check; simulator/core/src/machine.rs:330-360; simulator/core/src/blocks.rs:146-365",
         "lean_executor": "ProofsLean.MNCore.executeParsedSharedBlockProducers",
         "supporting_theorem": "ProofsLean.MNCore.executeParsedSharedBlockProducerList_two_success",
         "scope_limit": "Arbitrary mixed shared block producer lists are proved unknown-free when forwardingSourceResolved holds for the pre-issue read state. PE-to-L1BM mwrite/m4write/gather/reduce/reduce4 support arbitrary parsed source operands; unsupported dispatches are no-ops and invalid lowering remains a known failure. Whole-command Rust differential conformance remains open.",

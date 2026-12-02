@@ -3232,7 +3232,7 @@ def timedBlockAccessesOverlap (left right : TimedBlockAccess) : Bool :=
   | _, _ => true
 
 /-- SDM 3.6.3.1–3.6.3.8 block-memory rules transcribed from
-`viz/core/src/hazard.rs`; same-resource filtering is part of this relation. -/
+`simulator/core/src/hazard.rs`; same-resource filtering is part of this relation. -/
 def blockHazardRule? (earlier later : TimedBlockAccess) : Option BlockHazardRule :=
   if earlier.resource != later.resource || !earlier.write || later.write then none
   else match earlier.path, later.path, earlier.resource with

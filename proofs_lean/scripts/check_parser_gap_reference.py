@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
-SCANNER = REPO / "viz/core/src/bin/parser_gap_scan.rs"
+SCANNER = REPO / "simulator/core/src/bin/parser_gap_scan.rs"
 SPELLINGS_SOURCE = REPO / "mncompile/machine.py"
 REFERENCE = ROOT / "evidence/parser-gap-audit/answers.json"
 
@@ -29,7 +29,7 @@ def main() -> None:
         spelling_file = Path(directory) / "spellings.txt"
         spelling_file.write_text("\n".join(spellings) + "\n")
         result = subprocess.run(
-            ["cargo", "run", "--quiet", "--manifest-path", "viz/core/Cargo.toml",
+            ["cargo", "run", "--quiet", "--manifest-path", "simulator/core/Cargo.toml",
              "--bin", "parser_gap_scan", "--", "--spellings", str(spelling_file)],
             cwd=REPO, capture_output=True, text=True, timeout=300,
         )

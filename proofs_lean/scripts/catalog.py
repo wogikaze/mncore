@@ -228,7 +228,7 @@ def mask_model_correction() -> dict:
         "error": "Legacy local simulator suppressed LSB write for all-zero long mask; official binary writes it",
         "evidence": (directory / "reference.json").relative_to(REPO).as_posix(),
         "snapshot_manifest_sha256": digest(directory / "sha256.json"),
-        "corrected_simulator_source_sha256": digest(REPO / "viz/core/src/machine.rs"),
+        "corrected_simulator_source_sha256": digest(REPO / "simulator/core/src/machine.rs"),
     }
 
 
@@ -270,7 +270,7 @@ def forwarding_findings() -> dict:
     return {"evidence": (directory / "reference.json").relative_to(REPO).as_posix(),
             "snapshot_manifest_sha256": digest(directory / "sha256.json"),
             "withdrawn_retention_hypothesis_manifest_sha256": digest(second / "sha256.json"),
-            "corrected_simulator_source_sha256": digest(REPO / "viz/core/src/machine.rs"),
+            "corrected_simulator_source_sha256": digest(REPO / "simulator/core/src/machine.rs"),
             "corrected_model_error": "Flags-only mask-register writes do not force invalid forwarding data",
             "open_manual_reference_difference": "Absent matrix-read output observed as zero, not a disabled-producer error",
             "unresolved_encoding_cases": "Five whole VSM cases rejected by type inference; encoded-fragment behavior observed separately, but whole-program legality/decoding correspondence remains unproven"}
@@ -831,8 +831,8 @@ def coverage_catalog() -> dict:
             "official_emulator_check": "scripts/check_welcome_reference.py; matched all 16 output words",
             "official_emulator_check_scope": "checked-in testcase only; not a universal proof",
             "observed_output_pe": "n0c0b0m0p0",
-            "sram_zero_initialization_source": "viz/core/src/machine.rs",
-            "sram_zero_initialization_source_sha256": digest(REPO / "viz/core/src/machine.rs"),
+            "sram_zero_initialization_source": "simulator/core/src/machine.rs",
+            "sram_zero_initialization_source_sha256": digest(REPO / "simulator/core/src/machine.rs"),
             "sram_zero_initialization_evidence": "Words::get returns zero when the lazily allocated backing array is absent.",
             "state_model_scope": "Single-PE two-iinc restricted model; not connected to the all-ISA machine state or instruction transition.",
             "full_isa_optimality_proven": False,
@@ -1032,7 +1032,7 @@ def coverage_catalog() -> dict:
             "sha256": digest(ROOT / "ProofsLean/FiniteIssue.lean"),
             "theorem": "ProofsLean.MNCore.Issue.projectLine_expression_count_le_ten",
             "scope": "Legal projected PE rows have at most ten expressions, from ten unique issue groups and projection-assigned distinct IDs.",
-            "evidence": "Formal consequence of Issue.groupsUnique and ParsedExpr.issueGroup being total; issue groups are mirrored from viz/core/src/issue.rs.",
+            "evidence": "Formal consequence of Issue.groupsUnique and ParsedExpr.issueGroup being total; issue groups are mirrored from simulator/core/src/issue.rs.",
             "missing": "Per-op source/destination arity constraints, finite numeric payloads, parser/assembler completeness, and finite PE line alphabet.",
         }, {
             "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
@@ -1118,8 +1118,8 @@ def coverage_catalog() -> dict:
             "scope": "Immediate memory primitive with caller-supplied flags and selector width; not connected to a complete instruction step",
             "missing": "Directive resolution for memory targets, mask-state timing, hazards, parallel ports and universal reference conformance",
             "source_basis": [{
-                "source": "viz/core/src/machine.rs",
-                "sha256": digest(REPO / "viz/core/src/machine.rs"),
+                "source": "simulator/core/src/machine.rs",
+                "sha256": digest(REPO / "simulator/core/src/machine.rs"),
             }],
         }, {
             "source": mask_source.relative_to(REPO).as_posix(), "sha256": digest(mask_source),
@@ -1144,9 +1144,9 @@ def coverage_catalog() -> dict:
             "implemented": "Full structural PE Op/Operand payload mirror, issue projection, abstract PE-line rules, and a partial parsed-op to integer-ALU bridge for supported L/I/S integer operations and packbit",
             "scope": "The Rust enum inventory is checked against Lean constructors. A separate partial executor covers supported integer ALU/zero/immediate expressions with direct PE-memory destinations, masks/flush and ordered multiple destinations; this is not full ISA semantics",
             "source_basis": [{
-                "source": "viz/core/src/vsm.rs", "sha256": digest(REPO / "viz/core/src/vsm.rs"),
+                "source": "simulator/core/src/vsm.rs", "sha256": digest(REPO / "simulator/core/src/vsm.rs"),
             }, {
-                "source": "viz/core/src/issue.rs", "sha256": digest(REPO / "viz/core/src/issue.rs"),
+                "source": "simulator/core/src/issue.rs", "sha256": digest(REPO / "simulator/core/src/issue.rs"),
             }, {
                 "source": parsed_integer_source.relative_to(REPO).as_posix(),
                 "sha256": digest(parsed_integer_source),

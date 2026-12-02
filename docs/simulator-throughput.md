@@ -1,6 +1,6 @@
 # Rust シミュレータのスループット
 
-Rust シミュレータ（`viz/core`）と公式エミュレータの実行速度を、`fx_export` の MNIST 学習 1 step で測った。
+Rust シミュレータ（`simulator/core`）と公式エミュレータの実行速度を、`fx_export` の MNIST 学習 1 step で測った。
 PE ローカルの高速パスと rayon による PE 並列を入れた現在のコードでは、1 スレッドで約 5.7 倍、6 スレッドで約 11 倍速い。
 
 ## 測定結果
@@ -34,17 +34,17 @@ open('/tmp/train_step/train_step.vsm', 'w').write(
 PY
 ```
 
-生成した VSM は [viz/core/benchmarks/mnist_train_step.vsm](../viz/core/benchmarks/mnist_train_step.vsm) に置いた。
+生成した VSM は [simulator/core/benchmarks/mnist_train_step.vsm](../simulator/core/benchmarks/mnist_train_step.vsm) に置いた。
 `hv*`、`hm*`、`ilrelud`、`l2bmdar*` は含まない。
 したがって両バックエンドは同じ命令列を実行し、公式へのフォールバックは起きない。
 
 ## 測定方法
 
-Rust 側は [viz/core/src/bin/bench_sim.rs](../viz/core/src/bin/bench_sim.rs) で測る。
+Rust 側は [simulator/core/src/bin/bench_sim.rs](../simulator/core/src/bin/bench_sim.rs) で測る。
 `Sim` を作り直して実行する時間を、指定した回数の中央値で出す。
 
 ```sh
-cd viz/core
+cd simulator/core
 RAYON_NUM_THREADS=1 cargo run --release --bin bench_sim -- benchmarks/mnist_train_step.vsm 3
 RAYON_NUM_THREADS=6 cargo run --release --bin bench_sim -- benchmarks/mnist_train_step.vsm 3
 ```
@@ -53,7 +53,7 @@ RAYON_NUM_THREADS=6 cargo run --release --bin bench_sim -- benchmarks/mnist_trai
 
 ```sh
 judge/judge-py/mncore2_emuenv/assemble3 --instruction-mode flat \
-  < viz/core/benchmarks/mnist_train_step.vsm > /tmp/mnist.asm
+  < simulator/core/benchmarks/mnist_train_step.vsm > /tmp/mnist.asm
 OMP_THREAD_LIMIT=1 /usr/bin/time -f '%e s' taskset -c 2 \
   judge/judge-py/mncore2_emuenv/gpfn3_package_main \
   --offchip-memory-init zero -i /tmp/mnist.asm
@@ -65,7 +65,7 @@ OMP_THREAD_LIMIT=1 /usr/bin/time -f '%e s' taskset -c 2 \
 
 ## 並列実行
 
-`viz/core` は PE や MAB、L1B ごとの処理を rayon のグローバルプールで並列化する。
+`simulator/core` は PE や MAB、L1B ごとの処理を rayon のグローバルプールで並列化する。
 既定のワーカー数は物理コア数で、論理 CPU が 6 を超えるマシンでは論理数の半分を使う（`Machine::with_topology` で設定）。
 `RAYON_NUM_THREADS` で上書きできる。
 

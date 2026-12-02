@@ -354,8 +354,8 @@ def main() -> None:
             if result.returncode < 0:
                 observation["returncode"] = result.returncode
             observations.append(observation)
-    sources = [ASSEMBLER, REPO / "viz/core/src/vsm.rs", REPO / "viz/core/src/mv.rs",
-               REPO / "viz/core/src/blockop.rs", REPO / "judge/judge-py/judge.py",
+    sources = [ASSEMBLER, REPO / "simulator/core/src/vsm.rs", REPO / "simulator/core/src/mv.rs",
+               REPO / "simulator/core/src/blockop.rs", REPO / "judge/judge-py/judge.py",
                Path(__file__).resolve(), *MANUAL_MV_SOURCES]
     report = {
         "schema_version": 1,

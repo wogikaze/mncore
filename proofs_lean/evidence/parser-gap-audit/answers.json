@@ -26618,7 +26618,7 @@
     }
   ],
   "scanner": {
-    "path": "viz/core/src/bin/parser_gap_scan.rs",
+    "path": "simulator/core/src/bin/parser_gap_scan.rs",
     "sha256": "34a80c088b431357f01edffbc3a32e498c030350ea86f91a4aaa1107bc7422d8"
   },
   "opcode_candidate_source": {

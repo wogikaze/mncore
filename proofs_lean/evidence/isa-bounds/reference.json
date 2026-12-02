@@ -8,15 +8,15 @@
       "sha256": "5baabcd47a137fbc4c8ec11fd02e23cb79818bbded9d0cb4c02291aaf738b955"
     },
     {
-      "path": "viz/core/src/vsm.rs",
+      "path": "simulator/core/src/vsm.rs",
       "sha256": "e7a9a9b199195b37c7b18d3beca48d626d59bcdb2368cd906440dc91e24eda72"
     },
     {
-      "path": "viz/core/src/mv.rs",
+      "path": "simulator/core/src/mv.rs",
       "sha256": "098facd0947fc60f1145aeae11157c2a22eb0f4f7a314f146089d40cd1466473"
     },
     {
-      "path": "viz/core/src/blockop.rs",
+      "path": "simulator/core/src/blockop.rs",
       "sha256": "c8c090dc490907522b1c285f2a5cba0651b6e12f15d0c3325a16b62e32965f90"
     },
     {

@@ -2,7 +2,7 @@ import ProofsLean.Issue
 import ProofsLean.L1Transfer
 
 /- L1BM/L2BM hazard access extraction from the parsed expression record, following
-`viz/core/src/hazard.rs::expr_accesses`. -/
+`simulator/core/src/hazard.rs::expr_accesses`. -/
 namespace ProofsLean.MNCore.HazardTrace
 
 open ProofsLean.MNCore.Issue

@@ -1,6 +1,6 @@
 import Std
 
-/- Integer operations of the result reduction network in `viz/core/src/rrn.rs`.
+/- Integer operations of the result reduction network in `simulator/core/src/rrn.rs`.
 Floating-point RRN addition is specified separately because it uses the MN-Core
 rounding datapath rather than host or Lean floating-point arithmetic. -/
 namespace ProofsLean.MNCore.RRN
