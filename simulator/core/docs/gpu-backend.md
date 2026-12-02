@@ -9,13 +9,13 @@ NVRTC は PyTorch の CUDA wheel に同梱されている `nvidia/cuda_nvrtc/lib
 `nvcc` は不要。
 
 NVRTC は `--device-int128` を付けるとデバイスコードで `unsigned __int128` を扱える。
-これで [float.rs](../simulator/core/src/float.rs) の 128 bit の仮数演算をほぼそのまま移植できる。
+これで [float.rs](../src/float.rs) の 128 bit の仮数演算をほぼそのまま移植できる。
 
 ## f32 vfma のプロトタイプ
 
-- [vfma_kernel.cu](../simulator/core/gpu/vfma_kernel.cu) は `Fmt`、`Val`、`decode`、`round_pack`、`mul_exact`、`add_exact`、`align_c`、`vfma` を CUDA に移したもの。
-- [vfma_vectors.rs](../simulator/core/src/bin/vfma_vectors.rs) はランダムな 100 万組の (a, b, c) と、CPU の `float::vfma` の結果を出力する。
-- [check_vfma.py](../simulator/core/gpu/check_vfma.py) は NVRTC でコンパイルし、Driver API で実行して全ビットを比較する。
+- [vfma_kernel.cu](../gpu/vfma_kernel.cu) は `Fmt`、`Val`、`decode`、`round_pack`、`mul_exact`、`add_exact`、`align_c`、`vfma` を CUDA に移したもの。
+- [vfma_vectors.rs](../src/bin/vfma_vectors.rs) はランダムな 100 万組の (a, b, c) と、CPU の `float::vfma` の結果を出力する。
+- [check_vfma.py](../gpu/check_vfma.py) は NVRTC でコンパイルし、Driver API で実行して全ビットを比較する。
 
 ```sh
 cd simulator/core
@@ -47,8 +47,8 @@ CPU の `fvfma` は 1 行あたり約 3.8 ms（500 行のマイクロベンチ�
 
 ## Rust ラッパー
 
-[simulator/core/src/gpu.rs](../simulator/core/src/gpu.rs) は `libloading` で `libcuda.so.1` と NVRTC を実行時に読み、カーネルのコンパイル、コンテキスト、バッファ、起動を Rust から扱う。
-[simulator/core/src/bin/gpu_vfma.rs](../simulator/core/src/bin/gpu_vfma.rs) は CPU の `float::vfma` と全ビットを比較する。
+[simulator/core/src/gpu.rs](../src/gpu.rs) は `libloading` で `libcuda.so.1` と NVRTC を実行時に読み、カーネルのコンパイル、コンテキスト、バッファ、起動を Rust から扱う。
+[simulator/core/src/bin/gpu_vfma.rs](../src/bin/gpu_vfma.rs) は CPU の `float::vfma` と全ビットを比較する。
 
 ```sh
 cd simulator/core
@@ -78,7 +78,7 @@ cargo run --release --bin gpu_vfma -- 1000000
 - LM0/LM1/GRF0/GRF1 の直接アドレス。
 - マスク、forwarding、T 間接、base レジスタ、neg/ext/rnd はまだ未対応。
 
-[simulator/core/src/bin/gpu_mau.rs](../simulator/core/src/bin/gpu_mau.rs) は同じランダム行を CPU と GPU で実行し、4 本のメモリ全体を比較する。
+[simulator/core/src/bin/gpu_mau.rs](../src/bin/gpu_mau.rs) は同じランダム行を CPU と GPU で実行し、4 本のメモリ全体を比較する。
 
 ```sh
 cd simulator/core
@@ -93,7 +93,7 @@ cargo run --release --bin gpu_mau -- 3558
 
 ## VSM の MAU 行
 
-[simulator/core/src/bin/gpu_vsm_mau.rs](../simulator/core/src/bin/gpu_vsm_mau.rs) は VSM をパースし、f32 MAU 行のオペランドから `MauLine` を組み立てる。
+[simulator/core/src/bin/gpu_vsm_mau.rs](../src/bin/gpu_vsm_mau.rs) は VSM をパースし、f32 MAU 行のオペランドから `MauLine` を組み立てる。
 CPU 側は `Sim` で同じプログラムを実行し、4 本のメモリを比較する。
 
 対応しているオペランド:
@@ -683,7 +683,7 @@ JIT 実行を 1 ブロック分、命令ごとに記録してガントチャー�
 cd simulator/core
 GPU_TIMELINE=/tmp/timeline.json ./target/release/gpu_run_program \
     benchmarks/mnist_train_step.vsm --engine jit
-python3 scripts/gpu_timeline_chart.py /tmp/timeline.json ../../docs/gpu-timeline.html
+python3 scripts/gpu_timeline_chart.py /tmp/timeline.json docs/gpu-timeline.html
 ```
 
 300 回の空回しでクロックを上げてから 8 回記録し、全ブロックのうち所要時間が中央値の
@@ -703,7 +703,7 @@ CPU シミュレータ側の 2 つの修正を GPU カーネルにも入れた�
   マスクで書く（`order_step`）。
 
 `gpu_run_program` は VSM 中の DRAM レコード（`r <group> <addr> ...`）を初期値として読む。
-MLSDK 0.9 の 5 ワークロード（`research/experiments/mlsdk-diff`、ランダムな DRAM 入力）を
+MLSDK 0.9 の 5 ワークロード（`simulator/core/experiments/mlsdk-diff`、ランダムな DRAM 入力）を
 `lines`/`program`/`jit` の 3 方式で実行し、CPU シミュレータと全状態が一致した。
 
 ## 公式エミュレータとの差異修正（2026-12-01）

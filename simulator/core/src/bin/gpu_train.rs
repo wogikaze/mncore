@@ -150,7 +150,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let dir = args
         .next()
-        .unwrap_or_else(|| "research/experiments/mnist-gpu".to_string());
+        .unwrap_or_else(|| "simulator/core/experiments/mnist-gpu".to_string());
     let mut epochs = 100usize;
     let mut steps_limit: Option<usize> = None;
     let mut once = false;

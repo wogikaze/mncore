@@ -9,7 +9,7 @@ The VSM header lists the tensors as `# name: DRAM@<begin>-<end>/<Dtype>(...)`
 is filled with random values of its dtype (half and float in a moderate range,
 ints small), the program runs, and every range is read back with `d get` on both
 sides. The SDK assembler and emulator run in the mncore-sdk-minimal:0.9 image
-(MNCORE_SDK_RUN, default research/experiments/mlsdk-diff/sdk_run.sh); the simulator is
+(MNCORE_SDK_RUN, default simulator/core/experiments/mlsdk-diff/sdk_run.sh); the simulator is
 simulator/core/target/release/sim_run, which reads the same `r` DRAM records.
 """
 import argparse
@@ -21,9 +21,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 SIM_RUN = os.path.join(ROOT, "simulator/core/target/release/sim_run")
-SDK_RUN = os.environ.get("MNCORE_SDK_RUN", os.path.join(ROOT, "research/experiments/mlsdk-diff/sdk_run.sh"))
+SDK_RUN = os.environ.get("MNCORE_SDK_RUN", os.path.join(ROOT, "simulator/core/experiments/mlsdk-diff/sdk_run.sh"))
 TMP_ROOT = os.environ.get("MNCORE_TMP", os.path.expanduser("~/dl/tmp"))
 GROUPS = 4
 REGION_RE = re.compile(r"^# (\S+): DRAM@(\d+)-(\d+)/(\w+)\(")

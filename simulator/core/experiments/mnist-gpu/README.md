@@ -45,20 +45,20 @@ block-float（pseudo-single）で、256 項の和で桁落ちするため。学�
 
 ```sh
 # 1. DRAM 画像と PyTorch 参照を作る（234 train batches + 39 test batches）
-PYTHONPATH=. python3 research/experiments/mnist-gpu/prepare.py
+PYTHONPATH=. python3 simulator/core/experiments/mnist-gpu/prepare.py
 
 # 2. 公式アセンブラを通ることを確認
 judge/judge-py/mncore2_emuenv/assemble3 --instruction-mode flat \
-  < research/experiments/mnist-gpu/train/train_fixed.vsm > /dev/null
+  < simulator/core/experiments/mnist-gpu/train/train_fixed.vsm > /dev/null
 
 # 3. 100 epoch（JIT で約 80 秒、初回はコンパイルに数分）
 cargo run --release --manifest-path simulator/core/Cargo.toml --bin gpu_train -- \
-  research/experiments/mnist-gpu --epochs 100 \
-  --program research/experiments/mnist-gpu/train/train_fixed.vsm
+  simulator/core/experiments/mnist-gpu --epochs 100 \
+  --program simulator/core/experiments/mnist-gpu/train/train_fixed.vsm
 
 # 4. 評価
-PYTHONPATH=. python3 research/experiments/mnist-gpu/evaluate.py \
-  research/experiments/mnist-gpu/final_dram.bin
+PYTHONPATH=. python3 simulator/core/experiments/mnist-gpu/evaluate.py \
+  simulator/core/experiments/mnist-gpu/final_dram.bin
 ```
 
 `prepare.py` は `init_dram.bin`, `train_inputs.bin`, `train_targets.bin`,

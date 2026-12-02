@@ -9,5 +9,5 @@ mncompile/native/target/
 .ig/
 scratch/
 .cargo-home
-research/experiments/mnist-gpu/*.bin
+simulator/core/experiments/mnist-gpu/*.bin
 tools/vscode-vsm/*.vsix

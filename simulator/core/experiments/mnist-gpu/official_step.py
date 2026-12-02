@@ -9,7 +9,7 @@ from fx_export.compile import generate_vsm_from_onnx
 from fx_export.mncore_utils import assemble_vsm, extract_addresses_from_onnx
 from fx_export.traincpp import train_emu, get_emu_output_info
 
-HERE='research/experiments/mnist-gpu'
+HERE='simulator/core/experiments/mnist-gpu'
 ref=np.load(f'{HERE}/reference.npz')
 model=SimpleNN1024()
 model.load_state_dict({k:torch.from_numpy(np.array(v)) for k,v in {

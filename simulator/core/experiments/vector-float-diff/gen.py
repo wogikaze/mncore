@@ -29,7 +29,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 EMU = os.path.join(ROOT, "judge/judge-py/mncore2_emuenv")
 if not os.path.exists(EMU):
     # A `git worktree` has no judge/ checkout; use the main checkout's.

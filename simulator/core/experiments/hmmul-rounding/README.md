@@ -31,7 +31,7 @@ SDK 0.9 のエミュレータでもランダムな 8,640 組が表と一致す�
 ## 確認
 
 ```sh
-cd research/experiments/hmmul-rounding
+cd simulator/core/experiments/hmmul-rounding
 python3 hmmul_diff.py --op hmfma --runs 6 --seed 31          # チャレンジ版エミュレータ
 python3 hmmul_diff.py --op hmmulr --runs 5 --seed 124 --sdk  # SDK 0.9（Docker）
 ```

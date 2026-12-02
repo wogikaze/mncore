@@ -4,7 +4,7 @@
 //! `hmmul_reference.tsv` holds 600 `hmfma` outputs (single, with a single-precision y) and 600
 //! `hmmulr` outputs (half), each from a row and a vector of 16 half block-float elements that
 //! contain extended elements (exponent field 0). They were produced by
-//! `research/experiments/hmmul-rounding/hmmul_diff.py` with the challenge emulator; the SDK 0.9
+//! `simulator/core/experiments/hmmul-rounding/hmmul_diff.py` with the challenge emulator; the SDK 0.9
 //! emulator gives the same outputs. They cover the rounding of extended products before the sum
 //! (`float::ext_product_round_up`) and the alignment of y to the half adder grid.
 

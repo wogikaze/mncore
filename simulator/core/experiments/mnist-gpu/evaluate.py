@@ -56,4 +56,4 @@ def main(path: str):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "research/experiments/mnist-gpu/final_dram.bin")
+    main(sys.argv[1] if len(sys.argv) > 1 else "simulator/core/experiments/mnist-gpu/final_dram.bin")

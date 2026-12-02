@@ -12,7 +12,7 @@ Usage: hmmul_diff.py [--op hmmul|hmmulr] [--runs N] [--seed S] [--sparse]
 --sparse keeps one nonzero product per output row, so a single-precision
 hmmul output shows one rounded product exactly.
 --sdk runs the SDK 0.9 emulator inside the mncore-sdk-minimal:0.9 image
-(MNCORE_SDK_RUN, default research/experiments/mlsdk-diff/sdk_run.sh) instead of the challenge
+(MNCORE_SDK_RUN, default simulator/core/experiments/mlsdk-diff/sdk_run.sh) instead of the challenge
 emulator (the challenge assembler is used in both cases).
 --dump writes every compared output as a JSON line (inputs, emulator, sim).
 """
@@ -26,12 +26,12 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 CHALLENGE_EMU = os.path.join(ROOT, "judge/judge-py/mncore2_emuenv")
 SIM_RUN = os.path.join(ROOT, "simulator/core/target/release/sim_run")
 # Wrapper that runs an SDK 0.9 tool inside the SDK image; temporary files must
 # live under /home so that the container sees them.
-SDK_RUN = os.environ.get("MNCORE_SDK_RUN", os.path.join(ROOT, "research/experiments/mlsdk-diff/sdk_run.sh"))
+SDK_RUN = os.environ.get("MNCORE_SDK_RUN", os.path.join(ROOT, "simulator/core/experiments/mlsdk-diff/sdk_run.sh"))
 TMP_ROOT = os.environ.get("MNCORE_TMP", os.path.expanduser("~/dl/tmp"))
 MABS = 16
 

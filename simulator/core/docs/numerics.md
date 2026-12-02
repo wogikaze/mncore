@@ -61,7 +61,7 @@ K は、積の部分積のうち残る最小の桁である。
 `3fd0000000000000`。厳密な丸めなら `3fcfffffffffffff`）。
 
 どちらの規則も mncore-fpga の WP12 が見つけ（`mnfp_ref.py` はベクタと境界の探査の全行で公式と一致）、
-`research/experiments/vector-float-diff` のプログラム（`tests/float_reference`）で確かめた（2026-12-01）。
+`simulator/core/experiments/vector-float-diff` のプログラム（`tests/float_reference`）で確かめた（2026-12-01）。
 「積の指数」は a と b のバイアスを除いた指数の和である。
 
 精度拡張（`e`）したベクトルの a / b は、演算の形式に正確に直してから掛ける。部分積の省略は演算の形式の

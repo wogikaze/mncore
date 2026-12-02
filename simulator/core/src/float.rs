@@ -194,7 +194,7 @@ fn add_exact(a: Val, b: Val) -> Val {
 
 /// Aligns c to the adder grid of the MAU before it is added to the product.
 ///
-/// Not in the SDM; measured with the emulator (see docs/dataflow-viz/NUMERICS.md). The adder's
+/// Not in the SDM; measured with the emulator (see simulator/core/docs/numerics.md). The adder's
 /// least significant bit has weight 2^grid, which is the smallest partial product of the
 /// multiplication. Bits of c below the grid are truncated and, if any of them is set, the grid
 /// LSB is set instead (sticky jamming). If the leading bit of c lies two or more places below
@@ -376,7 +376,7 @@ pub const BF_HALF: BfFmt = BfFmt { fmt: HALF, m: 9 };
 /// How the official emulator rounds a half block-float product with extended factors.
 ///
 /// Measured exhaustively (every pair of 9-bit mantissas, the challenge emulator and SDK 0.9 agree;
-/// research/experiments/hmmul-rounding): with one extended factor the product is shifted right
+/// simulator/core/experiments/hmmul-rounding): with one extended factor the product is shifted right
 /// by 6, with two by 12, and the result is `floor(product / 2^shift)` plus this bit. The bit is not
 /// any plain rounding of the product: with shift 6 it depends on the low six bits of each mantissa
 /// and the parity of the floor (as if the low partial products were only partly summed), and it is

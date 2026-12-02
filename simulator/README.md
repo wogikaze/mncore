@@ -1,7 +1,7 @@
 # MN-Core 2 データ移動ビジュアライザ
 
 VSM プログラムが MN-Core 2 のメモリ階層の中でデータをどう動かすかを、SVG アニメーションで見るためのツール。
-要件は `docs/dataflow-viz/REQUIREMENTS.md`、実測した仕様外の挙動は `docs/dataflow-viz/NUMERICS.md` にある。
+要件は `simulator/web/docs/requirements.md`、実測した仕様外の挙動は `simulator/core/docs/numerics.md` にある。
 
 | ディレクトリ | 内容 |
 |---|---|
@@ -53,7 +53,7 @@ cargo run --release --bin sim_run -- --topology l2b=1,l1b=1,mab=16,lm=256 prog.v
 
 L2B・L1B・MAB の数とメモリの容量を減らした構成（縮小トポロジ）の意味は [docs/topology.md](../docs/topology.md) にある。
 
-MNIST 学習 1 step での実測値と測定条件は [docs/simulator-throughput.md](../docs/simulator-throughput.md) にある。
+MNIST 学習 1 step での実測値と測定条件は [simulator/core/docs/throughput.md](../simulator/core/docs/throughput.md) にある。
 
 ## ハザード解析の限界
 

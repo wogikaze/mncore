@@ -34,13 +34,13 @@ open('/tmp/train_step/train_step.vsm', 'w').write(
 PY
 ```
 
-生成した VSM は [simulator/core/benchmarks/mnist_train_step.vsm](../simulator/core/benchmarks/mnist_train_step.vsm) に置いた。
+生成した VSM は [simulator/core/benchmarks/mnist_train_step.vsm](../benchmarks/mnist_train_step.vsm) に置いた。
 `hv*`、`hm*`、`ilrelud`、`l2bmdar*` は含まない。
 したがって両バックエンドは同じ命令列を実行し、公式へのフォールバックは起きない。
 
 ## 測定方法
 
-Rust 側は [simulator/core/src/bin/bench_sim.rs](../simulator/core/src/bin/bench_sim.rs) で測る。
+Rust 側は [simulator/core/src/bin/bench_sim.rs](../src/bin/bench_sim.rs) で測る。
 `Sim` を作り直して実行する時間を、指定した回数の中央値で出す。
 
 ```sh

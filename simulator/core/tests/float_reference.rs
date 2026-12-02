@@ -2,7 +2,7 @@
 //!
 //! `tests/float_reference/<family>-<seed>.vsm` are random programs with `d set` inputs and
 //! `<family>-<seed>.dmp` the official emulator's `d get` output for them (challenge
-//! gpfn3_package_main), both written by `research/experiments/vector-float-diff/gen.py`:
+//! gpfn3_package_main), both written by `simulator/core/experiments/vector-float-diff/gen.py`:
 //! - `alu_r`: the ALU `r` input option (single to half) in s and h instructions;
 //! - `mau_d`, `mau_f`, `mau_h`: the MAU vector FMA with `e` and `r` operands, output rounding,
 //!   negation and the u/d forms, and the mask flags of the first 15 instructions; the addends sit
