@@ -14,7 +14,7 @@ mod jit;
 mod program;
 pub use jit::{JitProgram, Timeline, TimelineOp};
 pub use program::{
-    lower_program, GpuOp, GpuProgram, LoweredProgram, PROGRAM_BLOCKS, PROGRAM_FLAG_BARRIER,
+    implied_mread_op, interleave_l1bm_writes, lower_program, order_word, GpuOp, GpuProgram, LoweredProgram, PROGRAM_BLOCKS, PROGRAM_FLAG_BARRIER,
     PROGRAM_KIND_NAMES, PROGRAM_THREADS,
 };
 
@@ -1087,6 +1087,9 @@ pub struct L1WriteLine {
     pub rrn: u8,
     /// Zero-flush mask applied to the PE source bus.
     pub flush: MaskInfo,
+    /// Cycles to run (bit c for cycle c, normally 0xf). A word whose PE and L2BM parts both
+    /// write L1BM runs them one cycle at a time (see `program::interleave_l1bm_writes`).
+    pub cycles: u8,
 }
 
 /// Builds the source side of an L1BM write. Unlike `mem_source` this accepts
@@ -1189,7 +1192,29 @@ pub fn l1_write_line_from_expr(expr: &Expr) -> Option<L1WriteLine> {
         bits,
         rrn,
         flush: expr.flush.map(mask_info_of).unwrap_or(NO_MASK),
+        cycles: 0xf,
     })
+}
+
+/// The PE-to-L1BM transfer of zero that a turnaround-only step makes into `$lbi` (MSB plane 0,
+/// LSB plane kept; `Machine::step`), as an L1BM write to run after the step's expressions, or
+/// `None` if the step is not turnaround-only or is a noforward step. It is a one-long-word
+/// gather into `$lbi` (every MAB, so all 64 MSB positions) with a zero-flush of every cycle.
+pub fn turnaround_zero_line(exprs: &[Expr]) -> Option<L1WriteLine> {
+    let reads_lbi = exprs
+        .iter()
+        .any(|e| matches!(e.srcs.first(), Some(Operand::L1bm { addr: None, .. })));
+    let transfers = exprs
+        .iter()
+        .any(|e| matches!(e.op, Op::L1(_)) && matches!(e.dsts.first(), Some(Operand::L1bm { .. })));
+    if !reads_lbi || transfers || exprs.iter().any(|e| matches!(e.op, Op::Noforward)) {
+        return None;
+    }
+    let lines = crate::vsm::parse("l1bmd/0000 $lr0v $lbi").ok()?;
+    let crate::vsm::Line::Pe(zero) = &lines.first()?.1 else {
+        return None;
+    };
+    l1_write_line_from_expr(&zero[0])
 }
 
 /// Device memory of an MV operand: 0 PDM, 1 DRAM, 2 L2BM. A group or l2b of
@@ -1521,6 +1546,43 @@ pub struct L2Line {
     pub mask: u8,
     /// L2B number of `l2bmdars` (0 or 1).
     pub l2b: u8,
+    /// Cycles of an L2BM-to-L1BM transfer to run (bit c for cycle c, normally 0xf; see
+    /// `L1WriteLine::cycles`). Other ops run every cycle.
+    pub cycles: u8,
+}
+
+/// Tracks runs of consecutive `l2bmdars` words (`Blocks::l2_dar`): in a later word of a run
+/// the official emulator keeps the DAR write address, the DAR buffer read address and the L2B
+/// of the first word. m words keep a run, every other j word ends it. Call `step` for every PE
+/// line (before its expressions), `end` for every nop line, and `apply` to every `L2Line`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DarsRun(Option<u8>);
+
+impl DarsRun {
+    pub fn step(&mut self, exprs: &[Expr]) {
+        if !exprs.iter().any(|e| matches!(e.op, Op::L2(L2Op::Dars))) {
+            self.0 = None;
+        }
+    }
+
+    pub fn end(&mut self) {
+        self.0 = None;
+    }
+
+    /// Turns an `l2bmdars` line after the first of a run into one that keeps the DAR addresses
+    /// (`a1` = `u32::MAX`, see `l2_line_body`) and reads the first word's L2B.
+    pub fn apply(&mut self, l: &mut L2Line) {
+        if l.op != 5 {
+            return;
+        }
+        match self.0 {
+            Some(first) => {
+                l.l2b = first;
+                l.a1 = u32::MAX;
+            }
+            None => self.0 = Some(l.l2b),
+        }
+    }
 }
 
 pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
@@ -1556,6 +1618,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: 0xff,
             l2b,
+            cycles: 0xf,
         });
     }
     if *op == L2Op::Darw {
@@ -1569,6 +1632,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: 0xff,
             l2b: 0,
+            cycles: 0xf,
         });
     }
     let a0 = addr_of(expr.srcs.first()?)?;
@@ -1581,6 +1645,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: set.mask,
             l2b: 0,
+            cycles: 0xf,
         }),
         L2Op::Bcast { set } => Some(L2Line {
             op: 1,
@@ -1589,6 +1654,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: set.mask,
             l2b: 0,
+            cycles: 0xf,
         }),
         L2Op::Bcast2 { set } => Some(L2Line {
             op: 3,
@@ -1597,6 +1663,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: set.mask,
             l2b: 0,
+            cycles: 0xf,
         }),
         L2Op::Gather => Some(L2Line {
             op: 4,
@@ -1605,6 +1672,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: 0,
             mask: 0xff,
             l2b: 0,
+            cycles: 0xf,
         }),
         L2Op::FromL1b { l1b } => Some(L2Line {
             op: 2,
@@ -1613,6 +1681,7 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
             l1b: *l1b,
             mask: 0xff,
             l2b: 0,
+            cycles: 0xf,
         }),
         _ => None,
     }
@@ -1631,6 +1700,8 @@ pub struct L2RedLine {
     pub bits: u32,
     /// Reduction kind: 0 fadd, 1 max, 2 min, 3 iadd, 4 band, 5 and, 6 bor, 7 or.
     pub rrn: u8,
+    /// Cycles of an Imcast to run (see `L2Line::cycles`). Other ops run every cycle.
+    pub cycles: u8,
 }
 
 fn mv_rrn_code(rrn: Rrn) -> u8 {
@@ -1668,6 +1739,7 @@ pub fn l2_reduce_line_from_expr(expr: &Expr) -> Option<L2RedLine> {
             immode: set.immode,
             bits: rrn.bits(),
             rrn: mv_rrn_code(*rrn),
+            cycles: 0xf,
         }),
         L2Op::Reduce2 { rrn } => Some(L2RedLine {
             op: 1,
@@ -1677,6 +1749,7 @@ pub fn l2_reduce_line_from_expr(expr: &Expr) -> Option<L2RedLine> {
             immode: 0,
             bits: rrn.bits(),
             rrn: mv_rrn_code(*rrn),
+            cycles: 0xf,
         }),
         L2Op::Imcast { set } => Some(L2RedLine {
             op: 2,
@@ -1686,6 +1759,7 @@ pub fn l2_reduce_line_from_expr(expr: &Expr) -> Option<L2RedLine> {
             immode: set.immode,
             bits: 0,
             rrn: 0,
+            cycles: 0xf,
         }),
         _ => None,
     }
@@ -3677,6 +3751,7 @@ impl Gpu {
         let mut l1b = line.l1b as i32;
         let mut mask = line.mask as i32;
         let mut l2b = line.l2b as i32;
+        let mut cycles = line.cycles as i32;
         let mut args = [
             &mut l1bm as *mut u64 as *mut c_void,
             &mut l2bm as *mut u64 as *mut c_void,
@@ -3689,6 +3764,7 @@ impl Gpu {
             &mut l1b as *mut i32 as *mut c_void,
             &mut mask as *mut i32 as *mut c_void,
             &mut l2b as *mut i32 as *mut c_void,
+            &mut cycles as *mut i32 as *mut c_void,
         ];
         self.check(
             unsafe {
@@ -3725,6 +3801,7 @@ impl Gpu {
         let mut immode = line.immode as i32;
         let mut bits = line.bits as i32;
         let mut rrn = line.rrn as i32;
+        let mut cycles = line.cycles as i32;
         let mut args = [
             &mut l1bm as *mut u64 as *mut c_void,
             &mut l2bm as *mut u64 as *mut c_void,
@@ -3735,6 +3812,7 @@ impl Gpu {
             &mut immode as *mut i32 as *mut c_void,
             &mut bits as *mut i32 as *mut c_void,
             &mut rrn as *mut i32 as *mut c_void,
+            &mut cycles as *mut i32 as *mut c_void,
         ];
         self.check(
             unsafe {
@@ -3756,10 +3834,29 @@ impl Gpu {
         )
     }
 
-    /// Clears mreadf, matching a CPU step without a matrix read.
+    /// Runs the `?mread` that a forwarding step without one performs on `$mreadf`
+    /// (machine.rs `implied_mread`).
+    pub fn implied_mread(&self, state: &GpuState, exprs: &[Expr], mask: &MaskState) -> Result<(), String> {
+        match implied_mread_op(exprs, mask)? {
+            GpuOp::MatRead(l, u) => self.run_mat_read_line_with(state, &l, u),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Clears mreadf.
     pub fn clear_mreadf(&self, state: &GpuState) -> Result<(), String> {
-        let mut mreadf = state.mreadf;
-        let mut args = [&mut mreadf as *mut u64 as *mut c_void];
+        self.zero_forward(state.mreadf)
+    }
+
+    /// Clears lbf.
+    pub fn clear_lbf(&self, state: &GpuState) -> Result<(), String> {
+        self.zero_forward(state.lbf)
+    }
+
+    /// Zeroes one forwarding register of every PE (the `zero_mreadf` kernel).
+    fn zero_forward(&self, buffer: u64) -> Result<(), String> {
+        let mut buffer = buffer;
+        let mut args = [&mut buffer as *mut u64 as *mut c_void];
         let grid = ((crate::machine::PES * 16) as u32 + 255) / 256;
         self.check(
             unsafe {
@@ -3956,6 +4053,7 @@ impl Gpu {
         let mut rrn = line.rrn as i32;
         let mut round_it = line.round as i32;
         let mut ext = line.ext as i32;
+        let mut cycles = line.cycles as i32;
         let mut args = [
             &mut lm0 as *mut u64 as *mut c_void,
             &mut lm1 as *mut u64 as *mut c_void,
@@ -3995,6 +4093,7 @@ impl Gpu {
             &mut fe as *mut i32 as *mut c_void,
             &mut fp as *mut i32 as *mut c_void,
             &mut fll as *mut i32 as *mut c_void,
+            &mut cycles as *mut i32 as *mut c_void,
         ];
         self.check(
             unsafe {

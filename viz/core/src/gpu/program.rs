@@ -35,13 +35,15 @@ pub enum GpuOp {
     MatMau(MatMauLine, bool),
     Mv(MvLine),
     ClearMreadf,
+    /// Zeroes `$lbf` (the implied L1BM transfer of a PE-to-L1BM word, see `implied_lbf_ops`).
+    ClearLbf,
 }
 
 /// A lowered program: the operations and the number of instruction words of
 /// the source (nops included), which is what words/s rates count.
 pub struct LoweredProgram {
     pub ops: Vec<GpuOp>,
-    /// Source line number of every operation (0 for the final mreadf clear).
+    /// Source line number of every operation (0 for the final implied `?mread`).
     pub op_lines: Vec<usize>,
     /// `r <group> <addr> ...` records: DRAM contents to upload before the run.
     pub dram_init: Vec<(usize, u64, Vec<u64>)>,
@@ -81,8 +83,106 @@ fn is_l1_to_pe(e: &Expr) -> bool {
     matches!(e.op, Op::L1(_)) && matches!(e.srcs.first(), Some(Operand::L1bm { .. }))
 }
 
+/// Whether an expression reads L1BM long words (not `$lbi`): an L1BM-to-PE transfer, or an
+/// L2BM part that reads L1BM other than Imcast (which `interleave_l1bm_writes` orders).
+fn reads_l1bm(e: &Expr) -> bool {
+    match &e.op {
+        Op::L1(_) => matches!(e.srcs.first(), Some(Operand::L1bm { addr: Some(_), .. })),
+        Op::L2(op) => matches!(op, L2Op::FromL1b { .. } | L2Op::Gather | L2Op::Reduce { .. } | L2Op::Reduce2 { .. }),
+        _ => false,
+    }
+}
+
+/// Whether an expression writes L1BM long words: a PE-to-L1BM transfer with an address, or an
+/// L2BM part that writes L1BM.
+fn writes_l1bm(e: &Expr) -> bool {
+    match &e.op {
+        Op::L1(_) => matches!(e.dsts.first(), Some(Operand::L1bm { addr: Some(_), .. })),
+        Op::L2(op) => matches!(op, L2Op::Bcast { .. } | L2Op::Bcast2 { .. } | L2Op::Distrib { .. } | L2Op::Imcast { .. }),
+        _ => false,
+    }
+}
+
 fn writes_omr(e: &Expr) -> bool {
     e.dsts.iter().any(|d| matches!(d, Operand::Omr { .. }))
+}
+
+/// Whether an expression applies a mask register entry (`/$imr<n>`, a zero flush with one, or
+/// a multi-line mask directive with one).
+fn uses_mask_registers(e: &Expr, mask: &MaskState) -> bool {
+    let entry = |s: &Option<MaskSel>| {
+        matches!(s, Some(MaskSel { source: MaskSource::Entry(n), .. }) if (1..=15).contains(n))
+    };
+    entry(&e.flush)
+        || (1..=15).contains(&mask.entry) && !e.dsts.is_empty()
+        || e.dsts.iter().any(|d| match d {
+            Operand::Mem { mask, .. } | Operand::Bar { mask, .. } | Operand::Omr { mask, .. } => {
+                entry(mask)
+            }
+            _ => false,
+        })
+}
+
+/// The step's expressions with the mask register destinations last. The kernels write the
+/// destinations of an expression in order, cycle by cycle, and a mask register written in a
+/// step must not reach the masks of that step (machine.rs `Pe::write_mask`); each cycle only
+/// uses its own four flags, so writing them last in the cycle is enough.
+fn omr_destinations_last(exprs: &[Expr]) -> Vec<Expr> {
+    exprs
+        .iter()
+        .map(|e| {
+            let mut e = e.clone();
+            e.dsts.sort_by_key(|d| matches!(d, Operand::Omr { .. }));
+            e
+        })
+        .collect()
+}
+
+/// The update of `$lbf` by a PE word without an L1BM-to-PE transfer (machine.rs `implied_lbf`):
+/// `ClearLbf` after a word with a PE-to-L1BM transfer, otherwise a read like `l1bmp $lb0`.
+/// `None` for words that keep `$lbf` (with an L1BM-to-PE transfer, noforward, wait only).
+///
+/// The read must see L1BM as it was before the word and come after every read of `$lbf` in
+/// the word. The caller defers it (and `ClearLbf`) until a later word reads `$lbf` or touches
+/// L1BM. In a word with L2BM operations it runs the PE operations, then the read, then the
+/// L2BM ones: such a word has no L1BM transfer, so the two parts touch disjoint state.
+pub fn implied_lbf_ops(exprs: &[Expr]) -> Result<Option<GpuOp>, String> {
+    let pe_word = exprs.iter().any(|e| !matches!(e.op, Op::Wait(_) | Op::Noforward));
+    let l1 = |e: &&Expr| matches!(e.op, Op::L1(_));
+    if !pe_word
+        || exprs.iter().any(|e| e.op == Op::Noforward)
+        || exprs.iter().filter(l1).any(|e| matches!(e.srcs.first(), Some(Operand::L1bm { .. })))
+    {
+        return Ok(None);
+    }
+    if exprs.iter().any(|e| l1(&e)) {
+        return Ok(Some(GpuOp::ClearLbf));
+    }
+    let text = "l1bmp $lb0 $nowrite";
+    let lines = crate::vsm::parse(text).map_err(|e| format!("{text}: {e:?}"))?;
+    let Some((_, Line::Pe(exprs))) = lines.first() else {
+        return Err(format!("{text}: not a PE line"));
+    };
+    let l = l1_read_line_from_expr(&exprs[0], MaskState::default()).ok_or(format!("{text}: no GPU descriptor"))?;
+    Ok(Some(GpuOp::L1Read(l)))
+}
+
+/// The `?mread` a step without one performs on `$mreadf` (machine.rs `implied_mread`).
+pub fn implied_mread_op(exprs: &[Expr], mask: &MaskState) -> Result<GpuOp, String> {
+    let (prec, side) = crate::machine::implied_mread_source(exprs);
+    let (p, l) = match prec {
+        Prec::D => ("d", "l"),
+        Prec::F => ("f", "l"),
+        Prec::G => ("g", "l"),
+        _ => ("h", "ll"),
+    };
+    let text = format!("{p}mread ${l}{}0 $nowrite", if side == 1 { "y" } else { "x" });
+    let lines = crate::vsm::parse(&text).map_err(|e| format!("{text}: {e:?}"))?;
+    let Some((_, Line::Pe(exprs))) = lines.first() else {
+        return Err(format!("{text}: not a PE line"));
+    };
+    let l = mat_read_line_from_expr(&exprs[0], *mask).ok_or(format!("{text}: no GPU descriptor"))?;
+    Ok(GpuOp::MatRead(l, true))
 }
 
 fn fwd_written_by(expr: &Expr) -> Option<usize> {
@@ -98,7 +198,14 @@ fn fwd_written_by(expr: &Expr) -> Option<usize> {
 /// Orders one step's expressions so that forwarding reads see the previous
 /// step's value (reader before writer) while `$lbi` reads see the current
 /// step's PE-to-L1BM writes (writer before reader).
-fn order_step(exprs: &[Expr]) -> Vec<&Expr> {
+/// The expressions of one word in the order the GPU runs them (`omr_destinations_last`, then
+/// `order_step`), for drivers that run the expressions of a word one by one.
+pub fn order_word(exprs: &[Expr], mask: &MaskState) -> Vec<Expr> {
+    let ordered = omr_destinations_last(exprs);
+    order_step(&ordered, mask).into_iter().cloned().collect()
+}
+
+fn order_step<'a>(exprs: &'a [Expr], mask: &MaskState) -> Vec<&'a Expr> {
     let n = exprs.len();
     let mut edge = vec![vec![false; n]; n];
     let writes: Vec<Option<usize>> = exprs.iter().map(fwd_written_by).collect();
@@ -112,6 +219,15 @@ fn order_step(exprs: &[Expr]) -> Vec<&Expr> {
                 }
             }
         }
+        // Every part of a word reads L1BM as it was before the word (machine.rs collects the
+        // writes and applies them at the end), so readers run before writers.
+        if reads_l1bm(&exprs[i]) {
+            for j in 0..n {
+                if i != j && writes_l1bm(&exprs[j]) {
+                    edge[i][j] = true;
+                }
+            }
+        }
         if is_lbi_read(&exprs[i]) {
             for j in 0..n {
                 if i != j && is_lbi_write(&exprs[j]) {
@@ -122,7 +238,10 @@ fn order_step(exprs: &[Expr]) -> Vec<&Expr> {
         // An L1BM-to-PE transfer applies the mask registers as they were before the
         // step (machine.rs writes these transfers first; see tests/mask_reference.rs),
         // so it runs before any expression of the step that writes a mask register.
-        if is_l1_to_pe(&exprs[i]) {
+        // Likewise every expression that applies a mask register runs before the other
+        // expressions of the step that write one (a mask register written in a step is used
+        // from the next step on, SDM 3.6.2).
+        if is_l1_to_pe(&exprs[i]) || uses_mask_registers(&exprs[i], mask) {
             for j in 0..n {
                 if i != j && writes_omr(&exprs[j]) && !is_l1_to_pe(&exprs[j]) {
                     edge[i][j] = true;
@@ -146,6 +265,126 @@ fn order_step(exprs: &[Expr]) -> Vec<&Expr> {
     out
 }
 
+/// L1BM long words `[start, start + len)` (modulo the L1BM size) that cycle `c` of a PE-to-L1BM
+/// transfer writes (the addressing of `l1_write_line_body`).
+fn l1_write_cycle_range(l: &L1WriteLine, addr: u32, c: u32) -> (u32, u32) {
+    let four = l.op == 4;
+    let step = match l.op {
+        0 => if l.wl == 4 { 8 } else { 4 },
+        1 => 64,
+        2 => if l.wl == 4 { 32 } else { 16 },
+        _ if l.round => if four { 16 } else { 4 },
+        _ if l.ext || l.wl == 4 => if four { 32 } else { 8 },
+        _ => if four { 16 } else { 4 },
+    };
+    (addr + c * step, step)
+}
+
+/// Whether two ranges of L1BM long words meet modulo the L1BM size.
+fn l1_ranges_meet(a: (u32, u32), b: (u32, u32)) -> bool {
+    let n = crate::blocks::L1BM_LONGS as i64;
+    let (a0, b0) = (a.0 as i64 % n, b.0 as i64 % n);
+    [-n, 0, n].iter().any(|k| a0 < b0 + k + b.1 as i64 && b0 + k < a0 + a.1 as i64)
+}
+
+/// One word's PE-to-L1BM transfer and an L2BM part that writes L1BM (Bcast, Bcast2, Distrib,
+/// Imcast), as operations of one cycle each, in an order that gives what the CPU and the
+/// official emulator give (machine.rs `step`; tests/l1bm_write_order_reference.rs):
+///
+/// - a long word both parts write ends with the L2BM value if the L2BM part writes it in the
+///   same cycle as the PE part or later, else with the PE value (each cycle writes the PE side
+///   first, then the L2BM side);
+/// - Imcast reads L1BM as it was before the word.
+///
+/// An operation runs all four cycles at once, so the two operations of such a word (in
+/// `ops[start..]`) are replaced, at the position of the first, by eight operations of one cycle,
+/// ordered by those constraints (otherwise PE cycle 0, L2BM cycle 0, PE cycle 1, ...). Words
+/// whose constraints cannot all hold in one order are rejected.
+pub fn interleave_l1bm_writes(
+    ops: &mut Vec<GpuOp>,
+    op_lines: &mut Vec<usize>,
+    start: usize,
+) -> Result<(), String> {
+    let pe = (start..ops.len()).find(|&i| matches!(ops[i], GpuOp::L1Write(l, _) if l.addr.is_some()));
+    let l2 = (start..ops.len()).find(|&i| match ops[i] {
+        GpuOp::L2(l) => matches!(l.op, 0 | 1 | 3),
+        GpuOp::L2Red(l) => l.op == 2,
+        _ => false,
+    });
+    let (Some(pe), Some(l2)) = (pe, l2) else { return Ok(()) };
+    let (pe_op, l2_op, line) = (ops[pe], ops[l2], op_lines[pe]);
+    let GpuOp::L1Write(pe_line, _) = pe_op else { unreachable!() };
+    let pe_addr = pe_line.addr.unwrap_or(0);
+    // Per cycle: the L1BM range the L2BM part writes, and the one it reads (Imcast).
+    let (writes, reads): (Vec<(u32, u32)>, Vec<Option<(u32, u32)>>) = (0..4u32)
+        .map(|c| match l2_op {
+            GpuOp::L2(l) if l.op == 0 => ((l.a1 + 8 * c, 8), None),
+            GpuOp::L2(l) => ((l.a1 + 16 * c, 16), None),
+            GpuOp::L2Red(l) => ((l.a1 + 16 * c, 16), Some((l.a0 + 16 * c, 16))),
+            _ => unreachable!(),
+        })
+        .unzip();
+    // Nodes 0..4: PE cycle c; 4..8: L2BM cycle c. before[i][j]: i runs before j.
+    let mut before = [[false; 8]; 8];
+    for cp in 0..4 {
+        let p = l1_write_cycle_range(&pe_line, pe_addr, cp as u32);
+        for cl in 0..4 {
+            if l1_ranges_meet(writes[cl], p) {
+                if cl >= cp {
+                    before[cp][4 + cl] = true;
+                } else {
+                    before[4 + cl][cp] = true;
+                }
+            }
+            if let Some(r) = reads[cl] {
+                if l1_ranges_meet(r, p) {
+                    before[4 + cl][cp] = true;
+                }
+            }
+        }
+    }
+    for c in 0..4 {
+        for c2 in 0..4 {
+            if let Some(r) = reads[c] {
+                if c != c2 && l1_ranges_meet(r, writes[c2]) {
+                    before[4 + c][4 + c2] = true;
+                }
+            }
+        }
+    }
+    let default = [0, 4, 1, 5, 2, 6, 3, 7];
+    let mut done = [false; 8];
+    let mut seq = Vec::with_capacity(8);
+    for _ in 0..8 {
+        let Some(&n) = default.iter().find(|&&n| !done[n] && (0..8).all(|m| done[m] || !before[m][n])) else {
+            return Err("the PE and L2BM parts of this word read and write L1BM in an order the GPU cannot run".into());
+        };
+        done[n] = true;
+        let bit = 1u8 << (n % 4);
+        seq.push(match (n < 4, pe_op, l2_op) {
+            (true, GpuOp::L1Write(mut l, u), _) => {
+                l.cycles = bit;
+                GpuOp::L1Write(l, u)
+            }
+            (false, _, GpuOp::L2(mut l)) => {
+                l.cycles = bit;
+                GpuOp::L2(l)
+            }
+            (false, _, GpuOp::L2Red(mut l)) => {
+                l.cycles = bit;
+                GpuOp::L2Red(l)
+            }
+            _ => unreachable!(),
+        });
+    }
+    let (first, second) = (pe.min(l2), pe.max(l2));
+    ops.remove(second);
+    op_lines.remove(second);
+    ops.splice(first..first + 1, seq);
+    op_lines.splice(first..first + 1, std::iter::repeat(line).take(8));
+    Ok(())
+}
+
 /// Lowers a parsed program to GPU operations, rejecting what the backend
 /// cannot run (with the line number in the message).
 pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String> {
@@ -160,11 +399,20 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
     let mut scratch_longs = 1u64;
     let mut indirect = false;
     let mut fwd_enabled = [false; 4];
-    let mut clear_mreadf_at_end = false;
+    let mut dars_run = DarsRun::default();
+    // The implied `?mread` of the last forwarding step without one (see implied_mread_op). Its
+    // result can only be seen by a later step that reads `$mreadf` and by the final state, so
+    // it is emitted just before such a step or at the end.
+    let mut pending_mread: Option<GpuOp> = None;
+    // The implied `$lbf` update of the last PE word without an L1BM-to-PE transfer (see
+    // implied_lbf_ops): emitted just before a later word that reads `$lbf` or a noforward word
+    // that touches L1BM, or at the end, and dropped when a later forwarding word replaces
+    // `$lbf`. No operation in between writes L1BM, so it reads what the word would have read.
+    let mut pending_lbf: Option<GpuOp> = None;
     for (lineno, line) in program {
         words += u64::from(line.words());
         match line {
-            Line::Nop { .. } => {}
+            Line::Nop { .. } => dars_run.end(),
             // DRAM records are initial contents (the driver uploads them) and `d get`
             // reads state after the run; neither is an instruction.
             Line::DramSet { group, addr, payload } => {
@@ -187,6 +435,8 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
             Line::Pe(exprs) => {
                 pe_lines += 1;
                 crate::issue::check(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
+                crate::machine::check_alu_rounding(exprs)
+                    .map_err(|e| format!("line {lineno}: {}", e.message()))?;
                 // SDM 3.6.4/3.6.13: a wait must accompany another PE expression and
                 // its tag must be nonzero. Every MV completes in program order, so an
                 // issued wait is already satisfied.
@@ -211,8 +461,33 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                         }
                     }
                 }
+                dars_run.step(exprs);
+                let reads_mreadf = exprs.iter().any(|e| {
+                    e.srcs.iter().any(|s| matches!(s, Operand::Forward { kind: FwdKind::Mreadf, .. }))
+                });
+                if reads_mreadf {
+                    if let Some(op) = pending_mread.take() {
+                        ops.push(op);
+                        op_lines.push(*lineno);
+                    }
+                }
+                let reads_lbf = exprs.iter().any(|e| {
+                    e.srcs.iter().any(|s| matches!(s, Operand::Forward { kind: FwdKind::Lbf, .. }))
+                });
+                let block_transfer = exprs.iter().any(|e| matches!(e.op, Op::L1(_) | Op::L2(_)));
+                // Every forwarding PE word replaces `$lbf` on every PE, so a pending update is
+                // needed only by a word that reads it or by a noforward word that keeps it and
+                // may write L1BM.
+                if reads_lbf || (block_transfer && !update_forward) {
+                    if let Some(op) = pending_lbf.take() {
+                        ops.push(op);
+                        op_lines.push(*lineno);
+                    }
+                }
+                let ordered = omr_destinations_last(exprs);
                 let mut fwd_written = [false; 4];
-                for expr in order_step(exprs) {
+                let word_start = ops.len();
+                for expr in order_step(&ordered, &mask) {
                     if matches!(expr.op, Op::Noforward | Op::Wait(_)) {
                         continue;
                     }
@@ -229,7 +504,8 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                         GpuOp::L1Read(l)
                     } else if let Some(l) = l1_write_line_from_expr(expr) {
                         GpuOp::L1Write(l, update_forward)
-                    } else if let Some(l) = l2_line_from_expr(expr) {
+                    } else if let Some(mut l) = l2_line_from_expr(expr) {
+                        dars_run.apply(&mut l);
                         GpuOp::L2(l)
                     } else if let Some(l) = l2_reduce_line_from_expr(expr) {
                         GpuOp::L2Red(l)
@@ -248,20 +524,62 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                     ops.push(op);
                     op_lines.push(*lineno);
                 }
-                fwd_enabled = if update_forward { fwd_written } else { [false; 4] };
-                // CPU steps without a matrix read expose zero on mreadf. A
-                // step can only read mreadf right after a matrix read wrote it
-                // (fwd_enabled), so intermediate clears are never observed;
-                // only the final state needs the last one (pushed below).
+                interleave_l1bm_writes(&mut ops, &mut op_lines, word_start)
+                    .map_err(|e| format!("line {lineno}: {e}"))?;
+                let turnaround = turnaround_zero_line(exprs);
+                match implied_lbf_ops(exprs)? {
+                    Some(implied) => {
+                        fwd_written[fwd_index(FwdKind::Lbf)] = true;
+                        pending_lbf = None;
+                        // Only the word's L2BM-to-L1BM operations and turnaround write L1BM.
+                        let writes_l1bm = turnaround.is_some()
+                            || ops[word_start..].iter().any(|op| match op {
+                                GpuOp::L2(l) => matches!(l.op, 0 | 1 | 3),
+                                GpuOp::L2Red(l) => l.op == 2,
+                                _ => false,
+                            });
+                        if matches!(implied, GpuOp::ClearLbf) || !writes_l1bm {
+                            pending_lbf = Some(implied);
+                        } else {
+                            // Read L1BM before the word's L2BM operations and turnaround.
+                            let word: Vec<GpuOp> = ops.drain(word_start..).collect();
+                            op_lines.truncate(word_start);
+                            let (l2, pe): (Vec<GpuOp>, Vec<GpuOp>) =
+                                word.into_iter().partition(|op| matches!(op, GpuOp::L2(_) | GpuOp::L2Red(_)));
+                            let n = pe.len() + 1 + l2.len();
+                            ops.extend(pe);
+                            ops.push(implied);
+                            ops.extend(l2);
+                            op_lines.resize(word_start + n, *lineno);
+                        }
+                    }
+                    // An L1BM-to-PE transfer replaces `$lbf`; noforward keeps it.
+                    None if update_forward && block_transfer => pending_lbf = None,
+                    None => {}
+                }
+                if let Some(l) = turnaround {
+                    ops.push(GpuOp::L1Write(l, true));
+                    op_lines.push(*lineno);
+                }
+                // noforward keeps every forwarding register, and with it whether it can be
+                // read (machine.rs leaves fwd_error alone).
                 if update_forward {
-                    clear_mreadf_at_end = !has_mread;
+                    // Every forwarding step writes $mreadf, with an implied read when it has
+                    // no ?mread.
+                    fwd_written[fwd_index(FwdKind::Mreadf)] = true;
+                    pending_mread = if has_mread { None } else { Some(implied_mread_op(exprs, &mask)?) };
+                    fwd_enabled = fwd_written;
                 }
             }
             other => return Err(format!("line {lineno}: unsupported line {other:?}")),
         }
     }
-    if clear_mreadf_at_end {
-        ops.push(GpuOp::ClearMreadf);
+    if let Some(op) = pending_mread {
+        ops.push(op);
+        op_lines.push(0);
+    }
+    if let Some(op) = pending_lbf {
+        ops.push(op);
         op_lines.push(0);
     }
     if indirect {
@@ -311,14 +629,15 @@ const PK_MATR: u32 = 8;
 const PK_MATMAU: u32 = 9;
 const PK_MV: u32 = 10;
 const PK_CLEAR_MREADF: u32 = 11;
+const PK_CLEAR_LBF: u32 = 12;
 
 pub(super) const PF_UPDATE: u32 = 1;
 pub(super) const PF_BARRIER: u32 = 2;
 
 /// Names of the interpreter instruction kinds, indexed by kind.
-pub const PROGRAM_KIND_NAMES: [&str; 12] = [
+pub const PROGRAM_KIND_NAMES: [&str; 13] = [
     "alu", "bfn", "mau", "l1_read", "l1_write", "l2", "l2_reduce", "mat_write", "mat_read",
-    "mat_mau", "mv", "clear_mreadf",
+    "mat_mau", "mv", "clear_mreadf", "clear_lbf",
 ];
 /// Flag of an instruction that starts with a grid barrier.
 pub const PROGRAM_FLAG_BARRIER: u32 = PF_BARRIER;
@@ -447,6 +766,7 @@ struct L1WriteArgs {
     fe: i32,
     fp: i32,
     fll: i32,
+    cycles: i32,
 }
 
 #[repr(C)]
@@ -458,6 +778,7 @@ struct L2Args {
     l1b: i32,
     mask: i32,
     l2b: i32,
+    cycles: i32,
 }
 
 #[repr(C)]
@@ -470,6 +791,7 @@ struct L2RedArgs {
     immode: i32,
     bits: i32,
     kind: i32,
+    cycles: i32,
 }
 
 #[repr(C)]
@@ -546,6 +868,7 @@ fn l1_write_args(line: &L1WriteLine) -> L1WriteArgs {
         fe: line.flush.entry as i32,
         fp: line.flush.pattern as i32,
         fll: line.flush.ll as i32,
+        cycles: line.cycles as i32,
     }
 }
 
@@ -1058,6 +1381,7 @@ impl Gpu {
             GpuOp::MatMau(l, u) => self.run_mat_mau_line_with(state, l, *u),
             GpuOp::Mv(l) => self.run_mv_line(state, l),
             GpuOp::ClearMreadf => self.clear_mreadf(state),
+            GpuOp::ClearLbf => self.clear_lbf(state),
         }
     }
 
@@ -1119,6 +1443,7 @@ impl Gpu {
                         l1b: l.l1b as i32,
                         mask: l.mask as i32,
                         l2b: l.l2b as i32,
+                        cycles: l.cycles as i32,
                     };
                     push(PK_L2, false, bytes_of(&a).to_vec(), acc, false, out)
                 }
@@ -1131,6 +1456,7 @@ impl Gpu {
                         immode: l.immode as i32,
                         bits: l.bits as i32,
                         kind: l.rrn as i32,
+                        cycles: l.cycles as i32,
                     };
                     push(PK_L2RED, false, bytes_of(&a).to_vec(), acc, false, out)
                 }
@@ -1138,6 +1464,7 @@ impl Gpu {
                 GpuOp::MatRead(l, u) => push(PK_MATR, *u, bytes_of(l).to_vec(), acc, false, out),
                 GpuOp::MatMau(l, u) => push(PK_MATMAU, *u, bytes_of(l).to_vec(), acc, false, out),
                 GpuOp::ClearMreadf => push(PK_CLEAR_MREADF, false, Vec::new(), acc, false, out),
+                GpuOp::ClearLbf => push(PK_CLEAR_LBF, false, Vec::new(), acc, false, out),
                 GpuOp::Mv(l) => {
                     if l.mode == MV_MODE_NOP || l.threads() == 0 {
                         return Ok(());

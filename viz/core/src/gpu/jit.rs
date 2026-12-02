@@ -197,10 +197,13 @@ fn schema(kind: u32) -> Vec<F> {
             F::U("op"), F::U("mab_sel"), F::U("mabdiff"), F::U("has_addr"), F::U("addr"), F::U("dwl"),
             F::U("smem"), F::A("s", 4), F::U("swl"), F::U("st"), F::U("sma"), F::U("two_src"),
             F::U("bits"), F::U("rrn"), F::U("round_it"), F::U("ext"), F::U("fk"), F::U("fe"),
-            F::U("fp"), F::U("fll"),
+            F::U("fp"), F::U("fll"), F::U("cycles"),
         ],
-        5 => vec![F::U("op"), F::U("a0"), F::U("a1"), F::U("l1b"), F::U("mask"), F::U("l2b")],
-        6 => vec![F::U("op"), F::U("a0"), F::U("a1"), F::U("mask"), F::U("immode"), F::U("bits"), F::U("kind")],
+        5 => vec![F::U("op"), F::U("a0"), F::U("a1"), F::U("l1b"), F::U("mask"), F::U("l2b"), F::U("cycles")],
+        6 => vec![
+            F::U("op"), F::U("a0"), F::U("a1"), F::U("mask"), F::U("immode"), F::U("bits"), F::U("kind"),
+            F::U("cycles"),
+        ],
         7 => vec![F::U("prec"), F::U("side"), F::U("wl"), F::U("addr"), F::S("src", SRC)],
         8 => vec![F::U("prec"), F::U("side"), F::U("addr"), F::U("ndst"), F::SA("dst", 16, DST)],
         9 => vec![
@@ -290,7 +293,8 @@ fn shape_call(kind: u32, direct: bool, upd: i32) -> String {
         8 => format!("px_matr(st, B, tid, 256, d, {upd});"),
         9 => format!("px_matmau(st, B, tid, 256, d, {upd}, sm);"),
         10 => "px_mv(st, B, tid, 256, d);".to_string(),
-        _ => "px_clear_mreadf(st, B, tid, 256);".to_string(),
+        11 => "px_clear_mreadf(st, B, tid, 256);".to_string(),
+        _ => "px_clear_lbf(st, B, tid, 256);".to_string(),
     }
 }
 

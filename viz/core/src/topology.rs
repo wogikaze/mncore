@@ -299,7 +299,8 @@ impl Topology {
             }
             "L2BM" => l2b().is_some() && fits(addr, self.l2bm as u64, L2BM_LONGS as u64),
             "DRAM" => c[0].is_some_and(|g| g < self.groups()) && fits(addr, self.dram, DRAM_LONGS),
-            "PIU" => c[0].is_some_and(|g| g < self.groups()) && fits(addr, self.pdm, PDM_LONGS),
+            // `d get $p` prints DRAM (see Sim::debug_get).
+            "PIU" => c[0].is_some_and(|g| g < self.groups()) && fits(addr, self.dram, DRAM_LONGS),
             _ => false,
         }
     }

@@ -205,10 +205,35 @@ pub struct Pe {
     /// Mask register entries 1 to 15 (index 0 unused). Bits 4c..4c+3 hold cycle c's flags,
     /// with bit 3 of each nibble for the MSB element.
     pub mask: [u16; 16],
+    /// Mask register entries written in the current step. A mask register written in a step is
+    /// used by masks from the next step on (SDM 3.6.2), so writes go here and `commit_mask`
+    /// moves them to `mask` when the step ends.
+    mask_next: [u16; 16],
+    mask_dirty: bool,
     pub aluf: [Bus; 4],
     pub mauf: [Bus; 4],
     pub mreadf: [Bus; 4],
     pub lbf: [Bus; 4],
+}
+
+impl Pe {
+    /// Writes cycle `cycle`'s flags of mask register entry `entry`, visible from the next step.
+    fn write_mask(&mut self, entry: usize, cycle: usize, f: u8) {
+        if !self.mask_dirty {
+            self.mask_next = self.mask;
+            self.mask_dirty = true;
+        }
+        let e = &mut self.mask_next[entry];
+        *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+    }
+
+    /// Ends a step: the mask registers written in it become visible.
+    fn commit_mask(&mut self) {
+        if self.mask_dirty {
+            self.mask = self.mask_next;
+            self.mask_dirty = false;
+        }
+    }
 }
 
 impl Default for Pe {
@@ -218,6 +243,8 @@ impl Default for Pe {
             bar0: 0,
             bar1: 0,
             mask: [0; 16],
+            mask_next: [0; 16],
+            mask_dirty: false,
             aluf: [[0; 4]; 4],
             mauf: [[0; 4]; 4],
             mreadf: [[0; 4]; 4],
@@ -577,10 +604,15 @@ impl Machine {
 
     /// Executes one PE statement.
     pub fn step(&mut self, exprs: &[Expr]) -> Result<(), ExecError> {
+        if !exprs.iter().any(|e| matches!(e.op, Op::L2(crate::blockop::L2Op::Dars))) {
+            self.blocks.dars_run = None;
+        }
         if self.topo.lm < Topology::FULL.lm || self.topo.grf < Topology::FULL.grf {
             self.check_pe_ranges(exprs)?;
         }
-        if let Some(fast) = self.step_fast(exprs) {
+        check_alu_rounding(exprs)?;
+        let implied_lbf = self.implied_lbf(exprs)?;
+        if let Some(fast) = self.step_fast(exprs, implied_lbf.as_deref()) {
             self.fast_steps += 1;
             return fast;
         }
@@ -650,6 +682,13 @@ impl Machine {
             };
             outputs.push((e, out));
         }
+        // When the PE-to-L1BM and the L2BM-to-L1BM parts of a word write the same L1BM long
+        // word, each cycle writes the PE side first and then the L2BM side, whatever the order
+        // of the expressions in the VSM line (machine code has no order; measured with the
+        // official emulator).
+        block_writes
+            .l1bm
+            .sort_by_key(|&(_, _, _, c, ei)| (c, matches!(exprs[ei as usize].op, Op::L2(_))));
         let new_lbi = block_writes.lbi.take();
         if let Some(t) = self.tracer.borrow_mut().as_mut() {
             for &(b, a, v, c, ei) in &block_writes.l1bm {
@@ -658,15 +697,21 @@ impl Machine {
             }
         }
         self.blocks.apply(block_writes);
+        // $lbi keeps its value across steps without a PE-to-L1BM transfer. A turnaround-only
+        // step (`l1bmm $lbi ...` alone) still makes a one-long-word PE-to-L1BM transfer of zero
+        // into $lbi: the MSB plane becomes 0 and the LSB plane is kept (measured with the
+        // official emulator on words the assembler would not place back to back).
         if !noforward {
-            match new_lbi {
-                Some(l) => {
-                    self.blocks.lbi = l;
-                    self.blocks.lbi_error = None;
-                }
-                None => {
-                    self.blocks.lbi_error =
-                        Some("the previous step had no PE-to-L1BM transfer".into())
+            if let Some(l) = new_lbi {
+                self.blocks.lbi = l;
+            } else if exprs
+                .iter()
+                .any(|e| matches!(e.srcs.first(), Some(Operand::L1bm { addr: None, .. })))
+            {
+                for cycles in &mut self.blocks.lbi {
+                    for plane in cycles.iter_mut() {
+                        plane[..64].fill(0);
+                    }
                 }
             }
         }
@@ -733,16 +778,10 @@ impl Machine {
                     .filter(|o| o.fwd == Some(k))
                     .collect();
                 self.fwd_error[fwd_index(k)] = if mine.is_empty() && k == FwdKind::Mreadf {
-                    // With no matrix read, the official emulator exposes zero on mreadf
-                    // rather than a disabled-producer error. nop/noforward still preserve it.
-                    for pe in &mut self.pes {
-                        pe.mreadf = [[0; 4]; 4];
-                    }
+                    self.implied_mread(exprs);
                     None
                 } else if mine.is_empty() && k == FwdKind::Lbf {
-                    // Encoded-word experiments retain the last L1BM-to-PE value
-                    // across ordinary ALU/MAU steps; absence does not disable it.
-                    self.fwd_error[fwd_index(k)].clone()
+                    self.set_implied_lbf(implied_lbf.as_deref())
                 } else if mine.is_empty() {
                     Some(format!("{} is disabled", unit_name(k)))
                 } else {
@@ -769,7 +808,57 @@ impl Machine {
                 });
             }
         }
+        self.pes.par_iter_mut().for_each(Pe::commit_mask);
         Ok(())
+    }
+
+    /// The `$lbf` a step without an L1BM-to-PE transfer leaves (and not nop or noforward), read
+    /// from L1BM as it is before the step. The L1BM fields of every PE word describe a transfer,
+    /// and the official emulator updates `$lbf` from them even when the word has none: a word
+    /// with a PE-to-L1BM transfer leaves 0, any other word (ALU, MAU, imm, L2BM only) reads
+    /// like `l1bmp $lb0`. Nop and MV words are not PE words and keep `$lbf`; so does noforward.
+    /// The assembler rejects reading `$lbf` after such a word, so only encoded words show it
+    /// (mncore-fpga docs/divergences.md entry 18; tests/lbf_reference.rs).
+    fn implied_lbf(&self, exprs: &[Expr]) -> Result<Option<Vec<[Bus; 4]>>, ExecError> {
+        let pe_word = exprs.iter().any(|e| !matches!(e.op, Op::Wait(_) | Op::Noforward));
+        if !pe_word
+            || exprs.iter().any(|e| e.op == Op::Noforward)
+            || exprs.iter().any(|e| matches!(e.op, Op::L1(_)) && is_l1_to_pe(e))
+        {
+            return Ok(None);
+        }
+        if exprs.iter().any(|e| matches!(e.op, Op::L1(_))) {
+            return Ok(Some(vec![[[0; 4]; 4]; self.pes.len()]));
+        }
+        let src = Operand::L1bm { wl: 2, addr: Some(0) };
+        Ok(Some(self.blocks.l1_to_pe(crate::blockop::L1Op::Pbcast, &src)?.0))
+    }
+
+    /// Writes the `$lbf` of `implied_lbf` and returns the new error state of `$lbf`.
+    fn set_implied_lbf(&mut self, implied: Option<&[[Bus; 4]]>) -> Option<String> {
+        let Some(vals) = implied else {
+            return self.fwd_error[fwd_index(FwdKind::Lbf)].clone();
+        };
+        self.pes.par_iter_mut().zip(vals.par_iter()).for_each(|(p, v)| p.lbf = *v);
+        None
+    }
+
+    /// Updates `$mreadf` in a step without `?mread` (and not nop or noforward). The MAUC fields
+    /// of every word describe a transposed read of the matrix register, and the official
+    /// emulator performs it and writes `$mreadf` even when the word has no `?mread`. The fields
+    /// the assembler leaves are: column 0, the precision of the word's MAU or `?mwrite`
+    /// instruction (d without one), and the face opposite the one a matrix MAU instruction or
+    /// `?mwrite` uses (Y without one). So `zero $nowrite` reads like `dmread $ly0`,
+    /// `fvpassa` like `fmread $ly0` and `hmwrite ... $lx2` like `hmread $lly0`
+    /// (tests/matrix_reference.rs).
+    fn implied_mread(&mut self, exprs: &[Expr]) {
+        let (prec, side) = implied_mread_source(exprs);
+        let Machine { pes, mats, .. } = self;
+        pes.par_iter_mut().enumerate().for_each(|(pe, p)| {
+            for c in 0..4 {
+                p.mreadf[c] = mread_bus(&mats[pe / 4], side, prec, 0, pe % 4, c);
+            }
+        });
     }
 
     /// Mask flags (4 bits, bit 3 = MSB element) of an entry for one PE and cycle.
@@ -857,8 +946,15 @@ impl Machine {
                 let sel = mask.or_else(|| directive(Some(*mem), false, &st));
                 let mflags = sel.map(|s| (self.mask_flags(pe, &s, cycle), s.ll));
                 let words = if *mem == MemKind::T { 4 } else { *wl as usize };
-                fail((0..words).any(|i| word_enabled(mflags, i)))?;
-                if (0..words).any(|i| word_enabled(mflags, i)) {
+                let enabled = |i| {
+                    if *mem == MemKind::T {
+                        t_word_enabled(mflags, i)
+                    } else {
+                        word_enabled(mflags, i)
+                    }
+                };
+                fail((0..words).any(enabled))?;
+                if (0..words).any(enabled) {
                     if let Some(t) = self.tracer.borrow_mut().as_mut() {
                         let a = if *mem == MemKind::T {
                             cycle as u32
@@ -871,7 +967,7 @@ impl Machine {
                 if *mem == MemKind::T {
                     let p = &mut self.pes[pe];
                     for i in 0..4 {
-                        if word_enabled(mflags, i) {
+                        if t_word_enabled(mflags, i) {
                             p.t[cycle * 4 + i] = merge_word(p.t[cycle * 4 + i], bus[i], mflags, i);
                         }
                     }
@@ -888,10 +984,9 @@ impl Machine {
             Operand::Bar { lm1, mask, wl, .. } => {
                 let mem = if *lm1 { MemKind::Lm1 } else { MemKind::Lm0 };
                 let sel = mask.or_else(|| directive(Some(mem), false, &st));
-                if let Some(s) = sel {
-                    if self.mask_flags(pe, &s, cycle) == 0 {
-                        return Ok(());
-                    }
+                let mflags = sel.map(|s| (self.mask_flags(pe, &s, cycle), s.ll));
+                if !bar_enabled(mflags, *wl) {
+                    return Ok(());
                 }
                 fail(true)?;
                 let value = bar_word(&bus, *wl);
@@ -928,9 +1023,7 @@ impl Machine {
                 if let Some(t) = self.tracer.borrow_mut().as_mut() {
                     t.pe(pe, cycle, "omr", true, Some(*entry as u32), &[f as u32]);
                 }
-                let p = &mut self.pes[pe];
-                let e = &mut p.mask[*entry as usize];
-                *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+                self.pes[pe].write_mask(*entry as usize, cycle, f);
             }
             other => return Err(ExecError::Unsupported(format!("write to {other:?}"))),
         }
@@ -1052,13 +1145,7 @@ impl Machine {
             Operand::Mem { rnd: true, .. } | Operand::Forward { rnd: true, .. }
         );
         if rnd {
-            let mut out = [0u32; 4];
-            let halves: Vec<u64> = (0..4)
-                .map(|i| float::encode(HALF, float::decode(SINGLE, bus[i] as u64)))
-                .collect();
-            out[0] = ((halves[0] << 16) | halves[1]) as u32;
-            out[1] = ((halves[2] << 16) | halves[3]) as u32;
-            return Ok(out);
+            return Ok(round_bus(bus));
         }
         Ok(bus)
     }
@@ -1287,7 +1374,10 @@ impl Machine {
                 raw.into_iter()
                     .map(|r| {
                         let v = float::decode(raw_fmt, r);
-                        let v = if rnd {
+                        // An extended operand is widened exactly to the operation format, so
+                        // the multiplier sees its zero low mantissa bits (SDM 4.3 drops partial
+                        // products by position in the operation format).
+                        let v = if rnd || ext {
                             float::decode(f, float::encode(f, v))
                         } else {
                             v
@@ -1344,7 +1434,7 @@ impl Machine {
     /// in a second pass. No ALU/MAU-only line reads another PE's state, so each PE can compute
     /// all of its expressions and then write them, provided every read of the step happens
     /// before that PE's writes. Lines with msl/msr, L1/L2, matrix or tracing stay generic.
-    fn step_fast(&mut self, exprs: &[Expr]) -> Option<Result<(), ExecError>> {
+    fn step_fast(&mut self, exprs: &[Expr], implied_lbf: Option<&[[Bus; 4]]>) -> Option<Result<(), ExecError>> {
         if self.tracer.borrow().is_some() || exprs.len() > MAX_STEP_EXPRS {
             return None;
         }
@@ -1385,12 +1475,10 @@ impl Machine {
                 self.fwd_error[fwd_index(kind)] = if present {
                     None
                 } else if kind == FwdKind::Mreadf {
-                    for pe in &mut self.pes {
-                        pe.mreadf = [[0; 4]; 4];
-                    }
+                    self.implied_mread(exprs);
                     None
                 } else if kind == FwdKind::Lbf {
-                    self.fwd_error[fwd_index(kind)].clone()
+                    self.set_implied_lbf(implied_lbf)
                 } else {
                     Some(format!("{} is disabled", unit_name(kind)))
                 };
@@ -1585,6 +1673,31 @@ fn word_enabled(mflags: Option<(u8, bool)>, i: usize) -> bool {
     }
 }
 
+/// Whether word `i` of a T write is written. T differs from the other memories under a long
+/// word mask: a cycle whose four flags are all 0 writes neither long word, not even the LSB one
+/// (measured against the official emulator, tests/pemem_reference.rs).
+fn t_word_enabled(mflags: Option<(u8, bool)>, i: usize) -> bool {
+    match mflags {
+        Some((0, false)) => false,
+        _ => word_enabled(mflags, i),
+    }
+}
+
+/// Whether a BAR write (`$mb`, `$lmb`, `$nb`, `$lnb`) happens under the given mask flags. Only
+/// the flag of the half word that holds the 12 bits counts: bits 111:96 of the bus for a word
+/// access (`$mb`), bits 79:64 for a long word access (`$lmb`), so a long word mask uses flag 2
+/// or flag 0 and a two long word mask flag 3 or flag 2 (official emulator,
+/// tests/pemem_reference.rs).
+fn bar_enabled(mflags: Option<(u8, bool)>, wl: u8) -> bool {
+    // half word index from the MSB: 1 = bits 111:96, 3 = bits 79:64
+    let h = if wl == 1 { 1 } else { 3 };
+    match mflags {
+        None => true,
+        Some((f, true)) => (f >> (3 - h / 2)) & 1 == 1,
+        Some((f, false)) => (f >> (3 - h)) & 1 == 1,
+    }
+}
+
 /// Value a BAR write (`$mb`, `$nb`, `$lmb`, `$lnb`) takes from the ALU output: the low 12
 /// bits of the accessed word. A word access writes `bus[0]`; a long word access writes the
 /// low word `bus[1]` (measured against the official emulator). A two long word access cannot
@@ -1706,12 +1819,33 @@ fn splat(lane: u64, bits: u32) -> Bus {
     pack(&vals[..n], bits)
 }
 
+/// The `r` input option of the ALU exists only for half-word operations (`s` and `h`). The
+/// assembler accepts it everywhere, but the official emulator stops at run time
+/// (`ialuc.rounda can be used only with half-word`, InvalidArgument), also for `msl` / `msr`.
+pub(crate) fn check_alu_rounding(exprs: &[Expr]) -> Result<(), ExecError> {
+    for e in exprs {
+        let Op::Alu { prec, .. } = &e.op else { continue };
+        if matches!(prec, Some(Prec::S) | Some(Prec::H)) {
+            continue;
+        }
+        let rnd = e.srcs.iter().any(|o| {
+            matches!(o, Operand::Mem { rnd: true, .. } | Operand::Forward { rnd: true, .. })
+        });
+        if rnd {
+            return Err(ExecError::Runtime(
+                "ialuc.rounda can be used only with half-word".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Rounds the four single-precision words of a bus to half precision (`r` operand option).
 fn round_bus(bus: Bus) -> Bus {
     let mut out = [0u32; 4];
     let mut halves = [0u64; 4];
     for (i, half) in halves.iter_mut().enumerate() {
-        *half = float::encode(HALF, float::decode(SINGLE, bus[i] as u64));
+        *half = float::round_single_to_half(bus[i] as u64);
     }
     out[0] = ((halves[0] << 16) | halves[1]) as u32;
     out[1] = ((halves[2] << 16) | halves[3]) as u32;
@@ -2068,6 +2202,9 @@ fn mau_flags(out: &[u64], f: Fmt) -> u8 {
                 0
             }
         }
+        // `fv*r` (single rounded to two halves): one flag per half, in bits 3 and 2, and bits
+        // 1 and 0 are 0 (official emulator; the SDM does not have this form).
+        2 if f.width() == 16 => ((pos(out[0]) as u8) << 3) | ((pos(out[1]) as u8) << 2),
         2 => (if pos(out[0]) { 0xc } else { 0 }) | (if pos(out[1]) { 0x3 } else { 0 }),
         _ => (0..4)
             .map(|i| (pos(out[i]) as u8) << (3 - i))
@@ -2107,6 +2244,9 @@ impl Machine {
     /// Reads the raw elements of an operand for mwrite / matrix-vector input, applying the
     /// sign inversion, precision extension and rounding options. Values keep their bit pattern,
     /// because block-float values must not be normalized.
+    /// Reads `n` elements of format `f` from an operand, applying `-`, `e` and `r`. With
+    /// `signed_zero` (the `?mwrite` input), `e` keeps the sign of a zero: the official emulator
+    /// writes `-0` as `0x8000...` (tests/matrix_reference.rs).
     fn read_raw_elems(
         &self,
         pe: usize,
@@ -2114,6 +2254,7 @@ impl Machine {
         f: Fmt,
         n: usize,
         cycle: usize,
+        signed_zero: bool,
     ) -> Result<Vec<u64>, ExecError> {
         let bus = self.read_raw(pe, op, cycle)?;
         let (neg, ext, rnd) = match op {
@@ -2135,8 +2276,17 @@ impl Machine {
             .map(|r| {
                 let v = if raw_fmt == f {
                     r
+                } else if rnd && f == HALF {
+                    // The same field-wise rounding as the ALU `r` (no flush, -0 and the mantissa
+                    // of infinity kept; tests/matrix_reference/mwrite_hr).
+                    float::round_single_to_half(r)
                 } else {
-                    float::encode(f, float::decode(raw_fmt, r))
+                    match float::decode(raw_fmt, r) {
+                        float::Val::Zero { neg: true } if ext && signed_zero => {
+                            1 << (f.width() - 1)
+                        }
+                        d => float::encode(f, d),
+                    }
                 };
                 if neg {
                     v ^ (1 << (f.width() - 1))
@@ -2180,12 +2330,14 @@ impl Machine {
             for c in 0..4 {
                 let mut elems: Vec<u64> = Vec::with_capacity(per_pe * 4);
                 for p in 0..4 {
-                    elems.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[0], f, per_pe, c)?);
+                    elems.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[0], f, per_pe, c, true)?);
                 }
                 let nrows = if two_rows { 2 } else { 1 };
                 for k in 0..nrows {
+                    // The row of a two-row write is rounded down to even (the official
+                    // emulator ignores bit 0; the assembler accepts an odd row).
                     let row = if two_rows {
-                        (*addr as usize + 2 * c) % rows + k
+                        ((*addr as usize & !1) + 2 * c) % rows + k
                     } else {
                         (*addr as usize + c) % rows
                     };
@@ -2229,50 +2381,13 @@ impl Machine {
         let mut bus = vec![[[0u32; 4]; 4]; self.pes.len()];
         if self.tracer.borrow().is_none() {
             let mats = &self.mats;
-            bus.par_chunks_mut(4)
-                .enumerate()
-                .try_for_each(|(mab, chunk)| -> Result<(), ExecError> {
-                    for c in 0..4 {
-                        for p in 0..4 {
-                            let vals: Vec<u64> = match prec {
-                                Prec::D => vec![mat_get_face(
-                                    &mats[mab],
-                                    side,
-                                    prec,
-                                    p,
-                                    (*addr as usize + c) % rows,
-                                )],
-                                Prec::H => {
-                                    let c0 = (*addr as usize + 2 * c) % rows;
-                                    let mut v: Vec<u64> = (0..4)
-                                        .map(|k| {
-                                            mat_get_face(&mats[mab], side, prec, 4 * p + k, c0)
-                                        })
-                                        .collect();
-                                    v.extend((0..4).map(|k| {
-                                        mat_get_face(
-                                            &mats[mab],
-                                            side,
-                                            prec,
-                                            4 * p + k,
-                                            (c0 + 1) % rows,
-                                        )
-                                    }));
-                                    v
-                                }
-                                _ => {
-                                    let col = (*addr as usize + c) % rows;
-                                    vec![
-                                        mat_get_face(&mats[mab], side, prec, 2 * p, col),
-                                        mat_get_face(&mats[mab], side, prec, 2 * p + 1, col),
-                                    ]
-                                }
-                            };
-                            chunk[p][c] = pack(&vals, f.width());
-                        }
+            bus.par_chunks_mut(4).enumerate().for_each(|(mab, chunk)| {
+                for c in 0..4 {
+                    for p in 0..4 {
+                        chunk[p][c] = mread_bus(&mats[mab], side, prec, *addr as usize, p, c);
                     }
-                    Ok(())
-                })?;
+                }
+            });
             return Ok(Output {
                 bus,
                 flags: vec![[0; 4]; self.pes.len()],
@@ -2344,8 +2459,9 @@ impl Machine {
                 DOUBLE,
                 if round { SINGLE } else { DOUBLE },
             ),
-            Prec::F => (float::BF_SINGLE, SINGLE, SINGLE, SINGLE),
-            Prec::G => (float::BF_PSEUDO, SINGLE, SINGLE, SINGLE),
+            // `r` rounds f and g outputs to half (official emulator, tests/matrix_reference.rs).
+            Prec::F => (float::BF_SINGLE, SINGLE, SINGLE, if round { HALF } else { SINGLE }),
+            Prec::G => (float::BF_PSEUDO, SINGLE, SINGLE, if round { HALF } else { SINGLE }),
             Prec::H => (
                 float::BF_HALF,
                 HALF,
@@ -2370,9 +2486,9 @@ impl Machine {
                 let mut x: Vec<u64> = Vec::new();
                 let mut yv: Vec<Val> = Vec::new();
                 for p in 0..4 {
-                    x.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[1], fx, nx, c)?);
+                    x.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[1], fx, nx, c, false)?);
                     if kind == MauKind::Fma {
-                        let raw = self.read_raw_elems(mab * 4 + p, &e.srcs[2], fy, ny, c)?;
+                        let raw = self.read_raw_elems(mab * 4 + p, &e.srcs[2], fy, ny, c, false)?;
                         yv.extend(raw.into_iter().map(|r| float::decode(fy, r)));
                     } else {
                         yv.extend((0..ny).map(|_| Val::Zero { neg: false }));
@@ -2807,7 +2923,8 @@ fn compute_vec_pe<M: MemRead>(
         let mut vals = [Val::Zero { neg: false }; 4];
         for (l, value) in vals.iter_mut().enumerate() {
             let v = float::decode(raw_fmt, raw[l]);
-            let v = if rnd {
+            // See `compute_vec`: an extended operand is widened to the operation format.
+            let v = if rnd || ext {
                 float::decode(f, float::encode(f, v))
             } else {
                 v
@@ -2962,14 +3079,20 @@ fn write_pe<M: MemWrite>(
             } else {
                 *wl as usize
             };
-            let any = (0..words).any(|i| word_enabled(mflags, i));
+            let any = (0..words).any(|i| {
+                if *mem == MemKind::T {
+                    t_word_enabled(mflags, i)
+                } else {
+                    word_enabled(mflags, i)
+                }
+            });
             fail(any)?;
             if !any {
                 return Ok(());
             }
             if *mem == MemKind::T {
                 for i in 0..4 {
-                    if word_enabled(mflags, i) {
+                    if t_word_enabled(mflags, i) {
                         p.t[cycle * 4 + i] = merge_word(p.t[cycle * 4 + i], bus[i], mflags, i);
                     }
                 }
@@ -2986,10 +3109,9 @@ fn write_pe<M: MemWrite>(
         Operand::Bar { lm1, mask, wl, .. } => {
             let mem = if *lm1 { MemKind::Lm1 } else { MemKind::Lm0 };
             let sel = mask.or_else(|| directive(Some(mem), false));
-            if let Some(s) = sel {
-                if mask_flags_pe(p, st, &s, cycle) == 0 {
-                    return Ok(());
-                }
+            let mflags = sel.map(|s| (mask_flags_pe(p, st, &s, cycle), s.ll));
+            if !bar_enabled(mflags, *wl) {
+                return Ok(());
             }
             fail(true)?;
             let value = bar_word(&bus, *wl);
@@ -3010,8 +3132,7 @@ fn write_pe<M: MemWrite>(
                 Some(s) => flags & mask_flags_pe(p, st, &s, cycle),
                 None => flags,
             };
-            let e = &mut p.mask[*entry as usize];
-            *e = (*e & !(0xf << (4 * cycle))) | ((f as u16) << (4 * cycle));
+            p.write_mask(*entry as usize, cycle, f);
         }
         other => return Err(ExecError::Unsupported(format!("write to {other:?}"))),
     }
@@ -3055,6 +3176,7 @@ fn run_fast_pe<M: MemWrite>(
                 }
             }
         }
+        p.commit_mask();
         return Ok(());
     }
     let mut buses = [[[0u32; 4]; 4]; MAX_STEP_EXPRS];
@@ -3094,7 +3216,56 @@ fn run_fast_pe<M: MemWrite>(
             }
         }
     }
+    p.commit_mask();
     Ok(())
+}
+
+/// The transposed read (precision, face: 0 X, 1 Y; always column 0) that a step without
+/// `?mread` performs (see `Machine::implied_mread`).
+pub(crate) fn implied_mread_source(exprs: &[Expr]) -> (Prec, usize) {
+    let mut prec = Prec::D;
+    for e in exprs {
+        match (&e.op, e.srcs.first(), e.dsts.first()) {
+            (Op::MatWrite { prec: p }, _, Some(Operand::Mat { y, .. }))
+            | (Op::Mau { prec: p, matrix: true, .. }, Some(Operand::Mat { y, .. }), _) => {
+                return (*p, (!*y) as usize);
+            }
+            (Op::Mau { prec: p, matrix: false, .. }, _, _)
+                if matches!(p, Prec::D | Prec::F | Prec::G | Prec::H) =>
+            {
+                prec = *p
+            }
+            _ => {}
+        }
+    }
+    (prec, 1)
+}
+
+/// The bus a transposed read of the matrix register (`?mread` of `prec` at column `addr` of
+/// face `side`) gives PE `p` of the MAB in cycle `c`.
+fn mread_bus(face: &[MatFace; 2], side: usize, prec: Prec, addr: usize, p: usize, c: usize) -> Bus {
+    let (rows, _) = mat_shape(prec);
+    let mut vals = [0u64; 8];
+    let n = match prec {
+        Prec::D => {
+            vals[0] = mat_get_face(face, side, prec, p, (addr + c) % rows);
+            1
+        }
+        Prec::H => {
+            let c0 = (addr + 2 * c) % rows;
+            for (k, v) in vals.iter_mut().enumerate() {
+                *v = mat_get_face(face, side, prec, 4 * p + k % 4, (c0 + k / 4) % rows);
+            }
+            8
+        }
+        _ => {
+            let col = (addr + c) % rows;
+            vals[0] = mat_get_face(face, side, prec, 2 * p, col);
+            vals[1] = mat_get_face(face, side, prec, 2 * p + 1, col);
+            2
+        }
+    };
+    pack(&vals[..n], prec_fmt(prec).width())
 }
 
 /// Reads one matrix element from a MAB's faces.

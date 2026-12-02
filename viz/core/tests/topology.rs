@@ -155,7 +155,8 @@ fn missing_l2bs_and_groups_in_mv_transfers() {
          mvp/n64 $lc0@0.1 $d64@0\n\
          mvp/n64 $lc0@0.0 $lc128@0.1\n\
          mvrliadd/n64 $lc0 $p0@0\n\
-         d get $d0n0 2\nd get $d64n0 1\nd get $d0n1 1\nd get $p0n0 2\nd get $lc128 1\n",
+         mvp/n64 $p0@0 $lc192@0.0\n\
+         d get $d0n0 2\nd get $d64n0 1\nd get $d0n1 1\nd get $lc128 1\nd get $lc192 2\n",
     );
     let t = topo("l2b=1");
     let dump = run(t, &lines).unwrap();
@@ -165,10 +166,10 @@ fn missing_l2bs_and_groups_in_mv_transfers() {
     assert_eq!(block(&dump, "DRAM", "n0", 64), Some(0));
     // Group 1 has no L2B, so it has no DRAM: nothing is printed for it.
     assert_eq!(block(&dump, "DRAM", "n1", 0), None);
-    // The reduction over the 8 L2BMs gets zero from the 7 missing ones.
-    assert_eq!(block(&dump, "PIU", "n0", 0), Some(0x11));
-    assert_eq!(block(&dump, "PIU", "n0", 1), Some(0x22));
-    assert_eq!(dump.keys().filter(|k| k.0 == "L2BM").count(), 1);
+    // The reduction over the 8 L2BMs gets zero from the 7 missing ones (PDM, read back).
+    assert_eq!(block(&dump, "L2BM", "n0c0", 192), Some(0x11));
+    assert_eq!(block(&dump, "L2BM", "n0c0", 193), Some(0x22));
+    assert_eq!(dump.keys().filter(|k| k.0 == "L2BM").count(), 3);
     assert_eq!(block(&dump, "L2BM", "n0c0", 128), Some(0));
 }
 

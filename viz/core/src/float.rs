@@ -200,9 +200,8 @@ fn add_exact(a: Val, b: Val) -> Val {
 /// LSB is set instead (sticky jamming). If the leading bit of c lies two or more places below
 /// the grid LSB, c is ignored.
 ///
-/// Only the single and double multipliers drop partial products and therefore have such a grid.
-/// Half multiplies exactly, and the emulator keeps the whole single-precision addend there, so
-/// `vfma` does not call this for `HALF`.
+/// The vector FMA aligns c for every format, half included (`vfma_adder`); the matrix product
+/// uses the grid of its block-float products (`bf_dot`).
 fn align_c(c: Val, grid: i32) -> Val {
     let Val::Fin { neg, sig, exp } = c else { return c };
     if exp >= grid {
@@ -218,25 +217,68 @@ fn align_c(c: Val, grid: i32) -> Val {
     Val::Fin { neg, sig: kept | sticky as u128, exp: grid }
 }
 
+/// Adder of the MAU vector FMA, per operation format: `(K, T)`.
+///
+/// Not in the SDM (SDM 4.3 only says the sum is rounded once); measured with the official
+/// emulator by the FPGA project (mncore-fpga WP12, `mnfp_ref.py`, every vector and boundary probe
+/// row agrees). With `Ep` the sum of the unbiased exponents of a and b:
+/// - K: c is aligned to the grid `2^(Ep - K)` (`align_c`). For single and double this is the
+///   smallest kept partial product (`full + man_bits`: 41 and 88); half multiplies exactly but
+///   still aligns c to `2^(Ep - 28)`.
+/// - T: the product is dropped (treated as zero) when the unbiased exponent of the leading bit of
+///   c is `Ep + T` or more.
+fn vfma_adder(fmt: Fmt) -> (i32, i32) {
+    match fmt.man_bits {
+        52 => (88, 55),
+        23 => (41, 26),
+        _ => (28, 26),
+    }
+}
+
 /// Vector fused multiply-add `a * b + c` of MAU (SDM 4.3).
 ///
-/// `in_fmt` is the format of a, b and c after any precision extension, and `out_fmt` is the
+/// `in_fmt` is the format of a and b after any precision extension, and `out_fmt` is the
 /// format the result is rounded to (which may be lower when output rounding is requested).
 pub fn vfma(in_fmt: Fmt, out_fmt: Fmt, a: Val, b: Val, c: Val) -> u64 {
     let mut c = c;
-    // Half keeps the whole product: it drops no partial products (SDM 4.3 only truncates the
-    // single and double multipliers), so the adder also keeps every bit of the single-precision
-    // addend. Measured with the emulator: hvadd/hvfma return the correctly rounded exact sum.
-    if let (Some(full), Val::Fin { exp: ea, .. }, Val::Fin { exp: eb, .. }) =
-        (in_fmt.mul_full_bits, a, b)
-    {
-        // Unbiased exponents are exp + man_bits. The smallest kept partial product has weight
-        // 2^(ea + eb - full - man_bits).
+    let mut p = mul_exact(in_fmt, a, b);
+    if let (Val::Fin { exp: ea, .. }, Val::Fin { exp: eb, .. }) = (a, b) {
+        // Unbiased exponents are exp + man_bits.
         let m = in_fmt.man_bits as i32;
-        let full = full as i32;
-        c = align_c(c, (ea + m) + (eb + m) - full - m);
+        let ep = (ea + m) + (eb + m);
+        let (k, t) = vfma_adder(in_fmt);
+        match c {
+            Val::Fin { sig, exp, .. } if exp + 127 - sig.leading_zeros() as i32 - ep >= t => {
+                p = Val::Zero { neg: false };
+            }
+            _ => c = align_c(c, ep - k),
+        }
     }
-    encode(out_fmt, add_exact(mul_exact(in_fmt, a, b), c))
+    encode(out_fmt, add_exact(p, c))
+}
+
+/// Single to half rounding of the ALU `r` input option (SDM 3.6.12.19) and of the L1BM `fmaxr`
+/// / `fminr` results.
+///
+/// Not the normalizing `encode(HALF, decode(SINGLE, x))`: the official emulator rounds the
+/// fields bit by bit. The mantissa is rounded to nearest even from 23 to 9 bits, the carry goes
+/// into the exponent, and the exponent is rebiased and clamped to the half field:
+/// `sign | clamp(E - 96 + carry, 0, 63) << 9 | mantissa`. Nothing is flushed: -0 stays 0x8000,
+/// an underflow keeps its rounded mantissa under exponent 0, and an infinity or an overflow keeps
+/// it under exponent 63. Matches every `fp/cvt_f2h` row of the FPGA project's vectors (1,442,
+/// official emulator) and tests/float_reference.
+pub fn round_single_to_half(bits: u64) -> u64 {
+    let sign = (bits >> 31) & 1;
+    let e = ((bits >> 23) & 0xff) as i64;
+    let m = bits & 0x7f_ffff;
+    let mut k = m >> 14;
+    let rem = m & 0x3fff;
+    if rem > 0x2000 || (rem == 0x2000 && k & 1 == 1) {
+        k += 1;
+    }
+    let carry = (k >> 9) as i64;
+    let exp = (e - 96 + carry).clamp(0, 63) as u64;
+    (sign << 15) | (exp << 9) | (k & 0x1ff)
 }
 
 /// Converts a value to a higher-precision format. The conversion is exact.
@@ -347,8 +389,18 @@ pub fn ext_product_round_up(shift: u32, a: u32, b: u32) -> bool {
     HMUL_EXT_ROUND[key >> 3] >> (key & 7) & 1 == 1
 }
 
+/// Where the matrix adder puts the addend c of a dot product (see `bf_dot`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DotGrid {
+    /// c is aligned to the grid 2^at (`align_c`).
+    pub at: i32,
+    /// The dot product is dropped (taken as zero) when the leading bit of a finite c is at
+    /// 2^drop or above.
+    pub drop: Option<i32>,
+}
+
 /// Exact dot product of block-float vectors (SDM 4.5), as a value to be added to c and rounded.
-pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<i32>) {
+pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<DotGrid>) {
     let f = bf.fmt;
     let emax = f.exp_max();
     let decode = |v: u64| {
@@ -383,7 +435,20 @@ pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<i32>) {
             None if f.exp_bits == HALF.exp_bits => 2 * bf.m + 10,
             _ => 2 * bf.m,
         } as i32;
-        Some(ca as i32 + cb as i32 - 2 * f.bias() + 2 - low)
+        // Ep: the exponent of the product of the common exponents.
+        let ep = ca as i32 + cb as i32 - 2 * f.bias();
+        // Not in the SDM: the adder drops the dot product when c is far above it,
+        // lead(c) - Ep >= 30 for h and 57 for d (official emulator, probe_mat.py of mncore-fpga
+        // WP36; tests/matrix_reference.rs). For f and g the result has c's precision, so the
+        // rule cannot show.
+        let drop = if f == HALF {
+            Some(ep + 30)
+        } else if f == DOUBLE {
+            Some(ep + 57)
+        } else {
+            None
+        };
+        Some(DotGrid { at: ep + 2 - low, drop })
     };
     let mut terms: Vec<(bool, u128, i32)> = Vec::new();
     for (&x, &y) in a.iter().zip(b) {
@@ -462,13 +527,17 @@ pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<i32>) {
 }
 
 /// Matrix FMA: rounds `dot + c` once to `out` (SDM 4.5, then the same steps as 4.3).
-pub fn mat_fma(out: Fmt, dot: (Val, Option<i32>), c: Val) -> u64 {
-    let (dot, grid) = dot;
-    let c = match grid {
-        Some(g) => align_c(c, g),
-        None => c,
+pub fn mat_fma(out: Fmt, dot: (Val, Option<DotGrid>), c: Val) -> u64 {
+    let (mut dot, grid) = dot;
+    let Some(g) = grid else {
+        return encode(out, add_exact(dot, c));
     };
-    encode(out, add_exact(dot, c))
+    if let (Some(drop), Val::Fin { sig, exp, .. }) = (g.drop, c) {
+        if exp + 127 - sig.leading_zeros() as i32 >= drop {
+            dot = Val::Zero { neg: false };
+        }
+    }
+    encode(out, add_exact(dot, align_c(c, g.at)))
 }
 
 #[cfg(test)]
@@ -513,9 +582,10 @@ mod tests {
     }
 
     #[test]
-    fn half_fma_keeps_the_full_single_precision_addend() {
+    fn half_fma_keeps_the_single_precision_addend_down_to_its_grid() {
         // hvfma(8, 8, c) is the exact sum rounded once to single. Half drops no partial
-        // products, so c is not aligned to the product grid (measured with the emulator).
+        // products; c is aligned to the grid 2^(Ep - 28) = 2^-22, far below the result's LSB
+        // (measured with the emulator).
         let eight = decode(HALF, 0x4400);
         // 64 + 2^-18 is a tie, and 64 has an even mantissa.
         assert_eq!(vfma(HALF, SINGLE, eight, eight, decode(SINGLE, 0x3680_0000)), 0x4280_0000);
@@ -526,6 +596,33 @@ mod tests {
         // hvadd(8, x) = 8 + x, not x quantized to the product's LSB.
         let one = decode(HALF, 0x3e00);
         assert_eq!(vfma(HALF, SINGLE, eight, one, decode(SINGLE, 0x3ebf_c3b9)), 0x4105_fe1e);
+    }
+
+    #[test]
+    fn product_drop_and_half_grid() {
+        // Official emulator (mncore-fpga WP12): dvfmau drops the product when c's leading bit
+        // is 55 or more binades above Ep; exact rounding would give 0x3fcfffffffffffff.
+        let d = |b: u64| decode(DOUBLE, b);
+        assert_eq!(
+            vfma(DOUBLE, DOUBLE, d(0xa6459c860b63a7b1), d(0x561fffffffffffff), d(0x3fd0000000000000)),
+            0x3fd0000000000000
+        );
+    }
+
+    #[test]
+    fn single_to_half_rounding_keeps_the_fields() {
+        // fp/cvt_f2h rows of the official emulator (mncore-fpga WP03).
+        for (s, h) in [
+            (0x8000_0000, 0x8000),
+            (0x307f_dfff, 0x01ff),
+            (0xffc0_0001, 0xff00),
+            (0x7f80_0000, 0x7e00),
+            (0x4f7f_c000, 0x7dff),
+            (0x3080_0000, 0x0200),
+            (0x307f_ffff, 0x0200),
+        ] {
+            assert_eq!(round_single_to_half(s), h, "{s:08x}");
+        }
     }
 
     #[test]

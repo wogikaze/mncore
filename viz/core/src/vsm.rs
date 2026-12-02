@@ -607,12 +607,13 @@ pub fn tokenize(part: &str) -> (String, Vec<String>) {
 fn parse_expr(part: &str) -> Result<Expr, String> {
     let (opcode, toks) = tokenize(part);
     let text = part.trim().to_string();
-    // `hbfn/<n>` and `hbfe/<n>` carry the mantissa length after the slash.
-    let (opcode, bf_arg) = match opcode.strip_prefix("hbfn/").or_else(|| opcode.strip_prefix("hbfe/")) {
-        Some(rest) => {
+    // `hbfn/<n>` and `hbfe/<n>` (also with the `u` prefix) carry the mantissa length after
+    // the slash.
+    let bf_name = ["hbfn/", "hbfe/", "uhbfn/", "uhbfe/"].into_iter().find(|p| opcode.starts_with(p));
+    let (opcode, bf_arg) = match bf_name.map(|p| (&p[..p.len() - 1], &opcode[p.len()..])) {
+        Some((name, rest)) => {
             let (n, tail) = rest.split_once('/').map(|(a, b)| (a, Some(b))).unwrap_or((rest, None));
             let n: u8 = n.parse().map_err(|_| format!("bad mantissa length in `{opcode}`"))?;
-            let name = &opcode[..4];
             (match tail { Some(t) => format!("{name}/{t}"), None => name.to_string() }, Some(n))
         }
         None => (opcode, None),
@@ -767,11 +768,14 @@ fn parse_imm(lit: &str) -> Result<u32, String> {
     match ty {
         "f" => {
             let v: f32 = parse_c_float(body).ok_or_else(|| format!("bad float `{body}`"))?;
-            Ok(v.to_bits())
+            Ok(assembler_single(v))
         }
         "h" => {
             let v: f32 = parse_c_float(body).ok_or_else(|| format!("bad float `{body}`"))?;
-            let h = crate::float::encode(crate::float::HALF, crate::float::decode(crate::float::SINGLE, v.to_bits() as u64)) as u32;
+            // assemble3 rounds its single (see assembler_single) to half with the ALU `r` rule:
+            // no flush, 1e10 gives 0x7e54, 1e-12 gives 0x0033, -0.0 gives 0x8000, and the
+            // subnormal 1e-38 gives 0x0167, 1e-40 0x002e.
+            let h = crate::float::round_single_to_half(assembler_single(v) as u64) as u32;
             Ok((h << 16) | h)
         }
         "i" | "ui" | "s" | "us" => {
@@ -804,6 +808,21 @@ fn parse_imm(lit: &str) -> Result<u32, String> {
     }
 }
 
+/// The single word assemble3 encodes for a float literal whose `strtof` value is `v`.
+///
+/// A subnormal `v` is normalized: its mantissa is shifted up until the leading one reaches the
+/// hidden bit, which is dropped, and the exponent field stays 0. So 1e-40 (`strtof` 0x000116c2)
+/// gives 0x000b6100, 0x1.8p-127 gives 0x00400000 and 0x1p-149 gives 0. Other values are kept.
+/// (Checked with assemble3 on 412 literals, 299 of them subnormal; tests/parser_reference.)
+fn assembler_single(v: f32) -> u32 {
+    let bits = v.to_bits();
+    let m = bits & 0x7f_ffff;
+    if bits & 0x7f80_0000 != 0 || m == 0 {
+        return bits;
+    }
+    (bits & 0x8000_0000) | ((m << (m.leading_zeros() - 8)) & 0x7f_ffff)
+}
+
 /// Approximates C `strtof` for decimal and hexadecimal float literals.
 fn parse_c_float(s: &str) -> Option<f32> {
     let s = s.trim();
@@ -812,10 +831,66 @@ fn parse_c_float(s: &str) -> Option<f32> {
         "inf" | "infinity" => return Some(if s.starts_with('-') { f32::NEG_INFINITY } else { f32::INFINITY }),
         _ => {}
     }
-    if lower.trim_start_matches(['+', '-']).starts_with("0x") {
-        return None; // TODO: hexadecimal float literals
+    if let Some(hex) = lower.trim_start_matches(['+', '-']).strip_prefix("0x") {
+        let v = parse_hex_float(hex)?;
+        return Some(if s.starts_with('-') { -v } else { v });
     }
     s.parse::<f32>().ok()
+}
+
+/// Parses the part of a C hexadecimal float literal after `0x` (`<hex>[.<hex>][p<exp>]`) and
+/// rounds it to the nearest single-precision value, ties to even, as `strtof` does.
+fn parse_hex_float(s: &str) -> Option<f32> {
+    let (digits, exp) = match s.split_once('p') {
+        Some((d, e)) => (d, e.parse::<i64>().ok()?),
+        None => (s, 0),
+    };
+    let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
+    if int.is_empty() && frac.is_empty() {
+        return None;
+    }
+    // value = mant * 2^e, with `sticky` set if nonzero digits did not fit in `mant`.
+    let (mut mant, mut e, mut sticky) = (0u128, exp, false);
+    for (i, c) in int.chars().chain(frac.chars()).enumerate() {
+        let d = c.to_digit(16)? as u128;
+        if mant >> 120 == 0 {
+            mant = (mant << 4) | d;
+            if i >= int.len() {
+                e -= 4;
+            }
+        } else {
+            sticky |= d != 0;
+            if i < int.len() {
+                e += 4;
+            }
+        }
+    }
+    if mant == 0 {
+        return Some(0.0);
+    }
+    let len = 128 - mant.leading_zeros() as i64;
+    let lead = e + len - 1;
+    if lead > 127 {
+        return Some(f32::INFINITY);
+    }
+    // Significant bits kept: 24 for normal results, fewer for subnormal ones.
+    let keep = 24 - (-126 - lead).max(0);
+    let shift = len - keep;
+    let (mut r, mut q) = (mant, e);
+    if shift > 0 {
+        if shift > 127 {
+            return Some(0.0);
+        }
+        let half = 1u128 << (shift - 1);
+        let rest = mant & ((1u128 << shift) - 1);
+        r = mant >> shift;
+        q += shift;
+        if rest > half || (rest == half && (sticky || r & 1 == 1)) {
+            r += 1;
+        }
+    }
+    let v = (r as f64) * 2f64.powi(q as i32);
+    Some(v as f32)
 }
 
 fn parse_mask_sel(s: &str) -> Result<MaskSel, String> {

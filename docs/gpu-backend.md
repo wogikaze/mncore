@@ -504,8 +504,9 @@ BAR + (T[C] if t-indirect else 0) + ADDR + ADRI*C + (WL if j and PE <= madpe els
 全カーネルが同じ `pe_word_addr` ヘルパを使う。BAR への書き込みは ALU のほか、
 MAU・L1BM→PE 転送・行列読み出しの出力先としても受け付ける（`$mb`/`$nb`、下位 12 bit）。
 `noforward` のステップでは `aluf`、`mauf`、`mreadf`、`$lbi` の更新を各カーネルの
-フラグで抑止する。CPU は行列読み出しのないステップで `mreadf` を 0 にするので、
-GPU も `zero_mreadf` カーネルで同じにする。
+フラグで抑止する。行列読み出しのないステップも MAUC 欄が表す読み出し（列 0、面と精度は
+語の命令から決まる。`machine::implied_mread_source`）で `mreadf` を書くので、GPU は
+その読み出しを `mat_read_line`（出力先 `$nowrite`）として発行する。
 
 `wait` は SDM 3.6.13 のとおりタグと同時発行を検証する。MV はこのバックエンドでも
 発行時に完了する（CPU `Sim` と公式エミュレータと同じ）ため、先行する MV は同じ
@@ -590,8 +591,9 @@ WSL2 の `/dev/dxg` では `cuStreamSynchronize` が成功を返しても、そ�
 同期を入れた後、次の 3 件は**CPU 側のセマンティクス**の誤りだったと判明した。
 いずれも公式エミュレータを基準に修正し、カーネルも同じ規則に揃えた。
 
-- `hvadd`/`hvfma` は加数 `c` を積の格子に合わせない。half は部分積を全精度で保持し、
-  格子を持たない（SDM 4.3）。single/double だけが `mul_full_bits` を持つ。
+- `hvadd`/`hvfma` は加数 `c` を積の格子に合わせない。half は部分積を全精度で保持する
+  （SDM 4.3）。single/double だけが `mul_full_bits` を持つ。（後に、half にも部分積の格子より
+  細かい加算器の格子 K = 28 があると分かった。下の「公式エミュレータとの差異修正（2026-12-01）」。）
 - `lrelud`/`lreluo`/`ilrelud` は x が条件、y が値。x が非負なら y をそのまま通す
   （SDM 3.6.12.18）。
 - L1BM の turnaround レジスタ `$lbi` は 1 サイクルあたり **2 本の 64 長語プレーン**
@@ -655,7 +657,8 @@ cd viz/core
 - 単精度 MAU は「下位部分積を落とした積 + 格子に揃えた c」の正確な和を double の
   TwoSum で作り、タイだけ誤差の符号で丸める高速経路を持つ（非正規化・inf は 128 bit 経路）。
   `gpu_vfma` がタイの起きやすい入力を含めて CPU と全ビット比較する。
-- 途中の `clear_mreadf` は観測されないので、最終状態に必要な最後の 1 回だけ残す。
+- 行列読み出しのないステップの `mreadf` の読み出しは、次に `$mreadf` を読むステップの直前か、
+  プログラムの最後にだけ発行する（それ以外では観測されない）。
 
 `mnist_train_step.vsm`（1,395 words）の 1 run（`--replay 1000`、RTX 3060）:
 
@@ -702,3 +705,65 @@ CPU シミュレータ側の 2 つの修正を GPU カーネルにも入れた�
 `gpu_run_program` は VSM 中の DRAM レコード（`r <group> <addr> ...`）を初期値として読む。
 MLSDK 0.9 の 5 ワークロード（`research/experiments/mlsdk-diff`、ランダムな DRAM 入力）を
 `lines`/`program`/`jit` の 3 方式で実行し、CPU シミュレータと全状態が一致した。
+
+## 公式エミュレータとの差異修正（2026-12-01）
+
+mncore-fpga の docs/divergences.md の項目 3〜7、14、15 を CPU シミュレータで直し、カーネルも同じ規則にした。
+
+- ALU の `r`（`round_bus_dev`）: 欄ごとの丸め `round_single_to_half_dev`（`float::round_single_to_half`）。
+  `r` を半語以外の精度で使う行は、lowering が CPU と同じ実行時エラーで拒否する。
+- MAU のベクトル積和（`mau_adder_align`）: 積を捨てる規則（c の最上位が積の指数 + T 以上）と、half の
+  加算器の格子（K = 28）。単精度の高速路は、積を捨てる場合を厳密な経路に回す。拡張（`e`）した入力は演算の
+  形式に直してから掛ける。`fv*r` のフラグは半精度 1 個に 1 ビット。
+- L1BM の縮約: 拡張（`extend_half_long`）は欄を移すだけで仮数を残す。`fmaxr` / `fminr` は選んだ単精度を
+  `r` の規則で丸める。
+
+`gpu_alu_conformance` は `r` を `s` / `h` の命令にだけ付けるようにした（ほかの精度では公式エミュレータが止まる）。
+
+`gpu_run_program` は `d set` の行を初期状態として読む（CPU モデルで適用した PE メモリと L1BM を GPU に
+転送する）。`tests/float_reference` の 12 本は `program` エンジンで CPU シミュレータと全状態が一致した。
+
+## mncore-fpga で見つかった差異の反映（2026-12-01）
+
+CPU シミュレータの PE メモリと行列の修正（`tests/pemem_reference.rs`、
+`tests/matrix_reference.rs`）を GPU にも入れた。
+
+- 長語マスクで全フラグ 0 のサイクルの T への書き込みは何も書かない。`$mb`/`$lmb` へのマスク付き
+  書き込みは 12 ビットを含む半語のフラグだけで決まる（`alu_write_dst`、`write_pe_bus`）。
+- ステップ内で書いたマスクレジスタは次のステップから使う。式の中では `$omr` の出力先を最後に
+  書き、ステップの中ではマスクレジスタを使う式を、マスクレジスタを書く式より先に実行する
+  （`omr_destinations_last`、`order_step`）。
+- 行列読み出しのないステップの `mreadf`（上記。`noforward` のステップの後も forwarding
+  レジスタを読める）、行列積の積を捨てる規則（h 30、d 57。`bf_dot_dev`）、f / g の行列積の
+  `r`（半精度に丸める）、`?mwrite` の `e` でのゼロの符号、h の 2 行書き込みの行の偶数化。
+  `gpu_mem_conformance` と `gpu_train` も行列読み出しのないステップで同じ読み出しを行う。
+
+1 語の中の L1BM の読み書きは、公式エミュレータと CPU シミュレータでは次のとおりになる
+（`tests/l1bm_write_order_reference.rs`）。
+
+- 語のどの部分も、L1BM を語の前の状態で読む。
+- PE → L1BM と L2BM → L1BM（Bcast / Bcast2 / Distrib / Imcast）が両方 L1BM に書くときは、サイクルごとに
+  PE 側、L2BM 側の順に書く。
+
+GPU は 1 語の式を 1 つずつ順に実行し、1 つの操作は 4 サイクルをまとめて実行する。そこで `order_step` は
+L1BM を読む式（L1BM → PE、FromL1b、Gather、Reduce、Reduce2）を、L1BM に書く式より先に置く。両方が L1BM に
+書く語では、`interleave_l1bm_writes` が 2 つの操作を、1 サイクルだけを実行する操作（`L1WriteLine` /
+`L2Line` / `L2RedLine` の `cycles`）8 個に置き換える。順序は書き込みの規則と、Imcast が読む範囲を PE 側が
+先に書かないことから決める（範囲は lowering で決まる。満たせない語は拒否する）。lowering を使わずに式を
+1 つずつ実行する `gpu_mem_conformance` と `gpu_train` も、`order_word` と `interleave_l1bm_writes` で
+同じ順にする。
+
+`gpu_run_program` は `d set` で与えた T と L2BM も初期状態として GPU に転送する。
+
+L1BM から PE への転送がない PE 語も `$lbf` を更新する（mncore-fpga の差異一覧のエントリ 18、
+`tests/lbf_reference.rs`）。PE から L1BM への転送がある語では 0、それ以外の語では `l1bmp $lb0` と同じ値を
+語の前の L1BM から読む。nop、MV、noforward の語では変わらない。lowering は前者には `ClearLbf`
+（インタプリタと JIT の kind 12）を、後者には `l1bmp $lb0 $nowrite` の `L1Read` を作る。ただしすぐには
+置かず、後の語が `$lbf` を読むとき、または noforward の語が L1BM / L2BM の操作を持つとき、その語の先頭
+（またはプログラムの最後）に置く。noforward でない PE 語はどれも全 PE の `$lbf` を置き換えるので、その前に
+そうした語が来たら捨てる。それまでに L1BM に書く操作はないので、読み出しは語の時点と同じ値になる。
+語自身が L1BM に書くとき（L2BM から L1BM への転送か折り返し）だけは、PE の操作、読み出し、L2BM の操作の
+順に並べ替えてすぐに置く。この語には L1BM の転送がないので、2 つの部分は別の状態にしか触れない。
+毎語に足すと `mnist_train_step` の op が 1,247 から 1,927 に増え、インタプリタが 9.6 ms から 11.7 ms に
+遅くなった。遅らせると op は 1,513、インタプリタは 10.4 ms になる。こうした語の後には `$lbf` を読めるので、lowering の
+「有効でない転送レジスタ」の検査にも通る。

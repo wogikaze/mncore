@@ -13,7 +13,7 @@ use mncore_sim::gpu::{
     alu_line_from_expr, bfn_line_from_expr_state, l1_read_line_from_expr, l1_write_line_from_expr,
     l2_line_from_expr, l2_reduce_line_from_expr, mat_mau_line_from_expr,
     mat_read_line_from_expr, mat_write_line_from_expr, mau_line_from_expr, mv_line_from_mv, Gpu,
-    MAT_WORDS,
+    GpuOp, interleave_l1bm_writes, order_word, MAT_WORDS,
 };
 use mncore_sim::machine::{MaskState, GRF_WORDS, LM_WORDS, PES};
 use mncore_sim::vsm::{self, Line, Op};
@@ -24,85 +24,6 @@ const INPUT_LONGS: usize = 32768; // 256 x 1024 floats, two per long word
 const TARGET_LONGS: usize = 32; // 256 floats
 const INPUT_ADDR: u64 = 0;
 const TARGET_ADDR: u64 = 40000;
-
-fn reads_fwd(e: &mncore_sim::vsm::Expr, kind: mncore_sim::vsm::FwdKind) -> bool {
-    e.srcs
-        .iter()
-        .any(|o| matches!(o, mncore_sim::vsm::Operand::Forward { kind: k, .. } if *k == kind))
-}
-
-fn is_lbi_write(e: &mncore_sim::vsm::Expr) -> bool {
-    matches!(e.op, Op::L1(_))
-        && e.dsts
-            .iter()
-            .any(|d| matches!(d, mncore_sim::vsm::Operand::L1bm { addr: None, .. }))
-}
-
-fn is_lbi_read(e: &mncore_sim::vsm::Expr) -> bool {
-    matches!(e.op, Op::L1(_))
-        && e.srcs
-            .iter()
-            .any(|d| matches!(d, mncore_sim::vsm::Operand::L1bm { addr: None, .. }))
-}
-
-fn same_fwd(a: Option<usize>, b: Option<usize>) -> bool {
-    a.is_some() && a == b
-}
-
-fn order_step<'a>(exprs: &'a [mncore_sim::vsm::Expr]) -> Vec<&'a mncore_sim::vsm::Expr> {
-    let n = exprs.len();
-    let mut edge = vec![vec![false; n]; n];
-    let writes: Vec<Option<usize>> = exprs.iter().map(fwd_written_by).collect();
-    for i in 0..n {
-        for k in [
-            mncore_sim::vsm::FwdKind::Mauf,
-            mncore_sim::vsm::FwdKind::Aluf,
-            mncore_sim::vsm::FwdKind::Mreadf,
-            mncore_sim::vsm::FwdKind::Lbf,
-        ] {
-            if reads_fwd(&exprs[i], k) {
-                for j in 0..n {
-                    if i != j && same_fwd(writes[j], fwd_written_by_kind(k)) {
-                        edge[i][j] = true;
-                    }
-                }
-            }
-        }
-        if is_lbi_read(&exprs[i]) {
-            for j in 0..n {
-                if i != j && is_lbi_write(&exprs[j]) {
-                    edge[i][j] = true;
-                }
-            }
-        }
-    }
-    let mut used = vec![false; n];
-    let mut out = Vec::with_capacity(n);
-    for _ in 0..n {
-        let pick = (0..n).find(|&i| !used[i] && (0..n).all(|j| j == i || used[j] || !edge[j][i]));
-        let pick = match pick {
-            Some(p) => p,
-            None => break,
-        };
-        used[pick] = true;
-        out.push(&exprs[pick]);
-    }
-    for (i, e) in exprs.iter().enumerate() {
-        if !used[i] {
-            out.push(e);
-        }
-    }
-    out
-}
-
-fn fwd_written_by_kind(kind: mncore_sim::vsm::FwdKind) -> Option<usize> {
-    Some(match kind {
-        mncore_sim::vsm::FwdKind::Mauf => 0,
-        mncore_sim::vsm::FwdKind::Aluf => 1,
-        mncore_sim::vsm::FwdKind::Mreadf => 2,
-        mncore_sim::vsm::FwdKind::Lbf => 3,
-    })
-}
 
 fn fwd_written_by(expr: &mncore_sim::vsm::Expr) -> Option<usize> {
     match &expr.op {
@@ -162,8 +83,10 @@ fn run_program(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, program: &[(usize, 
                     }
                 }
                 let mut fwd_written = [false; 4];
-                let ordered = order_step(exprs);
-                for expr in ordered {
+                // The order lower_program uses: readers before writers in a word, and the PE and
+                // L2BM parts that both write L1BM one cycle at a time.
+                let mut ops = Vec::new();
+                for expr in &order_word(exprs, &mask) {
                     if matches!(expr.op, Op::Noforward | Op::Wait(_)) {
                         continue;
                     }
@@ -172,39 +95,42 @@ fn run_program(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, program: &[(usize, 
                             fwd_written[index] = true;
                         }
                     }
-                    if let Some(line) = alu_line_from_expr(expr, mask) {
-                        gpu.run_alu_line_with(state, &line, update_forward)
-                            .expect("alu");
+                    ops.push(if let Some(line) = alu_line_from_expr(expr, mask) {
+                        GpuOp::Alu(line, update_forward)
                     } else if let Some(line) = bfn_line_from_expr_state(expr, mask) {
-                        gpu.run_bfn_line_with(state, &line, update_forward)
-                            .expect("bfn");
+                        GpuOp::Bfn(line, update_forward)
                     } else if let Some(line) = l1_read_line_from_expr(expr, mask) {
-                        gpu.run_l1_read_line(state, &line).expect("l1 read");
+                        GpuOp::L1Read(line)
                     } else if let Some(line) = l1_write_line_from_expr(expr) {
-                        gpu.run_l1_write_line_with(state, &line, update_forward)
-                            .expect("l1 write");
+                        GpuOp::L1Write(line, update_forward)
                     } else if let Some(line) = l2_line_from_expr(expr) {
-                        gpu.run_l2_line(state, &line).expect("l2");
+                        GpuOp::L2(line)
                     } else if let Some(line) = l2_reduce_line_from_expr(expr) {
-                        gpu.run_l2_reduce_line(state, &line).expect("l2 red");
+                        GpuOp::L2Red(line)
                     } else if let Some(line) = mat_write_line_from_expr(expr) {
-                        gpu.run_mat_write_line(state, &line).expect("mat write");
+                        GpuOp::MatWrite(line)
                     } else if let Some(line) = mat_read_line_from_expr(expr, mask) {
-                        gpu.run_mat_read_line_with(state, &line, update_forward)
-                            .expect("mat read");
+                        GpuOp::MatRead(line, update_forward)
                     } else if let Some(line) = mat_mau_line_from_expr(expr, mask) {
-                        gpu.run_mat_mau_line_with(state, &line, update_forward)
-                            .expect("mat mau");
+                        GpuOp::MatMau(line, update_forward)
                     } else if let Some(line) = mau_line_from_expr(expr, mask) {
-                        gpu.run_mau_line_with(state, &line, update_forward)
-                            .expect("mau");
+                        GpuOp::Mau(line, update_forward)
                     } else {
                         panic!("line {lineno}: no GPU descriptor for {:?}", expr.text);
-                    }
+                    });
+                }
+                let mut op_lines = vec![*lineno; ops.len()];
+                interleave_l1bm_writes(&mut ops, &mut op_lines, 0)
+                    .unwrap_or_else(|e| panic!("line {lineno}: {e}"));
+                for op in &ops {
+                    gpu.run_op(state, op).unwrap_or_else(|e| panic!("line {lineno}: {e}"));
+                }
+                if let Some(l) = mncore_sim::gpu::turnaround_zero_line(exprs) {
+                    gpu.run_l1_write_line(state, &l).expect("$lbi clear");
                 }
                 fwd_enabled = if update_forward { fwd_written } else { [false; 4] };
                 if update_forward && !has_mread {
-                    gpu.clear_mreadf(state).expect("clear mreadf");
+                    gpu.implied_mread(state, exprs, &mask).expect("implied mread");
                 }
             }
             other => panic!("line {lineno}: unsupported line {other:?}"),

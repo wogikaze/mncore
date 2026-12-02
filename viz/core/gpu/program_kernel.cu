@@ -23,6 +23,7 @@
 #define PK_MATMAU 9
 #define PK_MV 10
 #define PK_CLEAR_MREADF 11
+#define PK_CLEAR_LBF 12
 
 #define PF_UPDATE 1u
 #define PF_BARRIER 2u
@@ -82,18 +83,21 @@ struct L1WriteArgs {
     unsigned s[4];
     int swl, st, sma, two_src, bits, rrn, round_it, ext;
     int fk, fe, fp, fll;
+    int cycles;
 };
 
 struct L2Args {
     int op;
     unsigned a0, a1;
     int l1b, mask, l2b;
+    int cycles;
 };
 
 struct L2RedArgs {
     int op;
     unsigned a0, a1;
     int mask, immode, bits, kind;
+    int cycles;
 };
 
 struct MvArgs {
@@ -282,6 +286,7 @@ __device__ __forceinline__ void px_l1w(const DevState& st, int B, int tid, int n
     const int parts = (a.op == 1) ? 16 : (a.op == 2 || a.op == 4) ? 4 : 1;
     for (int j = tid; j < 16 * parts; j += nt) {
         int sub = j & 3, c = (j >> 2) & 3, part = j >> 4;
+        if (((a.cycles >> c) & 1) == 0) continue;
         l1_write_line_body(
             B * 4 + sub, c, parts > 1 ? part : -1, st.lm0, st.lm1, st.grf0, st.grf1, st.t,
             st.mauf, st.aluf, st.mreadf, st.lbf, st.mask, st.l1bm, st.lbi, st.bar0, st.bar1, upd,
@@ -299,12 +304,14 @@ __device__ __forceinline__ void px_l2(const DevState& st, int B, int tid, int nt
         // Distrib (to L1BM B) and Gather (from L1BM B).
         for (int j = tid; j < 32; j += nt) {
             int c = j >> 3, k = j & 7;
+            if (a.op == 0 && ((a.cycles >> c) & 1) == 0) continue;
             l2_line_body(((l2 * 4 + c) * 8 + b) * 8 + k, st.l1bm, st.l2bm, st.darbuf, st.dar,
                          st.dar_addr, a.op, a.a0, a.a1, a.l1b, a.mask, a.l2b);
         }
     } else if (a.op == 1 || a.op == 3) {
         for (int j = tid; j < 64; j += nt) {
             int c = j >> 4, k = j & 15;
+            if (((a.cycles >> c) & 1) == 0) continue;
             l2_line_body(((l2 * 4 + c) * 8 + b) * 16 + k, st.l1bm, st.l2bm, st.darbuf, st.dar,
                          st.dar_addr, a.op, a.a0, a.a1, a.l1b, a.mask, a.l2b);
         }
@@ -342,6 +349,7 @@ __device__ __forceinline__ void px_l2red(const DevState& st, int B, int tid, int
     } else {
         for (int j = tid; j < 64; j += nt) {
             int c = j >> 4, k = j & 15;
+            if (((a.cycles >> c) & 1) == 0) continue;
             l2_reduce_line_body(((l2 * 4 + c) * 8 + b) * 16 + k, st.l1bm, st.l2bm, a.op, a.a0,
                                 a.a1, a.mask, a.immode, a.bits, a.kind);
         }
@@ -378,6 +386,12 @@ __device__ __forceinline__ void px_mv(const DevState& st, int B, int tid, int nt
 __device__ __forceinline__ void px_clear_mreadf(const DevState& st, int B, int tid, int nt) {
     for (int j = tid; j < 64 * 16; j += nt) {
         st.mreadf[PR16(B * 64 + (j & 63), j >> 6)] = 0;
+    }
+}
+
+__device__ __forceinline__ void px_clear_lbf(const DevState& st, int B, int tid, int nt) {
+    for (int j = tid; j < 64 * 16; j += nt) {
+        st.lbf[PR16(B * 64 + (j & 63), j >> 6)] = 0;
     }
 }
 
@@ -423,6 +437,7 @@ extern "C" __global__ void __launch_bounds__(128) run_program(
         case PK_MATMAU: px_matmau(st, B, tid, nt, *(const MatMauLineDesc*)d, upd, sm); break;
         case PK_MV: px_mv(st, B, tid, nt, *(const MvArgs*)d); break;
         case PK_CLEAR_MREADF: px_clear_mreadf(st, B, tid, nt); break;
+        case PK_CLEAR_LBF: px_clear_lbf(st, B, tid, nt); break;
         }
         __syncthreads();
     }
