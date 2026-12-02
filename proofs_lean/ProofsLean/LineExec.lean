@@ -241,22 +241,22 @@ theorem executeIntegerProducerLineAtPEs_cons_commit_list
     exact committed
 
 /-- `List.finRange 4096` starts with PE 0. -/
-theorem finRange4096_eq_welcomePE_cons :
-    List.finRange 4096 = welcomePE :: (List.finRange 4095).map Fin.succ := by
+theorem finRange4096_eq_firstPE_cons :
+    List.finRange 4096 = firstPE :: (List.finRange 4095).map Fin.succ := by
   have h : List.finRange (4095 + 1) =
       (0 : Fin (4095 + 1)) :: (List.finRange 4095).map Fin.succ := List.finRange_succ
   have h' : List.finRange 4096 =
       (0 : Fin 4096) :: (List.finRange 4095).map Fin.succ := h
   rw [h']
-  rw [show (0 : Fin 4096) = welcomePE from Fin.ext rfl]
+  rw [show (0 : Fin 4096) = firstPE from Fin.ext rfl]
 
 /-- PE 0 is not revisited by the tail of `List.finRange 4096`. -/
-theorem welcomePE_not_mem_finRange4095_map_succ :
-    welcomePE ∉ (List.finRange 4095).map Fin.succ := by
+theorem firstPE_not_mem_finRange4095_map_succ :
+    firstPE ∉ (List.finRange 4095).map Fin.succ := by
   intro member
   obtain ⟨index, _, equation⟩ := List.mem_map.mp member
   have value := congrArg Fin.val equation
-  have zero : welcomePE.val = 0 := rfl
+  have zero : firstPE.val = 0 := rfl
   have succ : (Fin.succ index).val = index.val + 1 := rfl
   omega
 
@@ -268,24 +268,24 @@ theorem executeIntegerProducerLineAtPEs_peRegisters_eq
     ∃ (intWrites floatWrites : List PreparedParsedMaskedWrite)
       (intSlots : ProofsLean.MNCore.Forwarding.Slots)
       (intBars : List (Bool × BitVec 12)),
-      prepareParsedIntegerMatrixReadLineCycles (state.peRegisters welcomePE)
-          (stateForwardingSlots state welcomePE)
-          (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex welcomePE).group
-            (ParsedIntegerContext.ofLinearIndex welcomePE).l2b
-            (ParsedIntegerContext.ofLinearIndex welcomePE).l1b)
+      prepareParsedIntegerMatrixReadLineCycles (state.peRegisters firstPE)
+          (stateForwardingSlots state firstPE)
+          (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+            (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+            (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
           (expressions.filter parsedExprIsIntegerMatrixReadStageInput)
           { directive := state.maskDirective
             context :=
-              { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-                bar0 := (state.peContext welcomePE).bar0
-                bar1 := (state.peContext welcomePE).bar1
-                tWord := (state.peContext welcomePE).tWord }
+              { (ParsedIntegerContext.ofLinearIndex firstPE) with
+                bar0 := (state.peContext firstPE).bar0
+                bar1 := (state.peContext firstPE).bar1
+                tWord := (state.peContext firstPE).tWord }
             elapsedWords := state.hazardClock } false = .ok (intWrites, intSlots, intBars) ∧
-      next.peRegisters welcomePE =
-        commitParsedMaskedWrites (state.peRegisters welcomePE) (intWrites ++ floatWrites) := by
-  rw [finRange4096_eq_welcomePE_cons] at executed
-  exact executeIntegerProducerLineAtPEs_cons_commit_list expressions welcomePE
-    ((List.finRange 4095).map Fin.succ) state next welcomePE_not_mem_finRange4095_map_succ
+      next.peRegisters firstPE =
+        commitParsedMaskedWrites (state.peRegisters firstPE) (intWrites ++ floatWrites) := by
+  rw [finRange4096_eq_firstPE_cons] at executed
+  exact executeIntegerProducerLineAtPEs_cons_commit_list expressions firstPE
+    ((List.finRange 4095).map Fin.succ) state next firstPE_not_mem_finRange4095_map_succ
     executed
 
 /-! ## 3. The line level: a single row whose only stages are integer + float MAU -/
@@ -701,22 +701,22 @@ theorem executeNormalizedLine_pe_registers
     (∃ (intWrites floatWrites : List PreparedParsedMaskedWrite)
         (intSlots : ProofsLean.MNCore.Forwarding.Slots)
         (intBars : List (Bool × BitVec 12)),
-        prepareParsedIntegerMatrixReadLineCycles (state.peRegisters welcomePE)
-            (stateForwardingSlots state welcomePE)
-            (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex welcomePE).group
-              (ParsedIntegerContext.ofLinearIndex welcomePE).l2b
-              (ParsedIntegerContext.ofLinearIndex welcomePE).l1b)
+        prepareParsedIntegerMatrixReadLineCycles (state.peRegisters firstPE)
+            (stateForwardingSlots state firstPE)
+            (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+              (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+              (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
             ((normalizedExpressions.map NormalizedExpr.toParsed).filter
               parsedExprIsIntegerMatrixReadStageInput)
             { directive := state.maskDirective
               context :=
-                { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-                  bar0 := (state.peContext welcomePE).bar0
-                  bar1 := (state.peContext welcomePE).bar1
-                  tWord := (state.peContext welcomePE).tWord }
+                { (ParsedIntegerContext.ofLinearIndex firstPE) with
+                  bar0 := (state.peContext firstPE).bar0
+                  bar1 := (state.peContext firstPE).bar1
+                  tWord := (state.peContext firstPE).tWord }
               elapsedWords := state.hazardClock } false = .ok (intWrites, intSlots, intBars) ∧
-        next.peRegisters welcomePE =
-          commitParsedMaskedWrites (state.peRegisters welcomePE) (intWrites ++ floatWrites)) ∧
+        next.peRegisters firstPE =
+          commitParsedMaskedWrites (state.peRegisters firstPE) (intWrites ++ floatWrites)) ∧
     (∀ p : PEId, ∃ writes, next.peRegisters p =
       commitParsedMaskedWrites (state.peRegisters p) writes) ∧
     next.maskDirective = state.maskDirective ∧
@@ -1240,32 +1240,32 @@ theorem executeNormalizedLine_pe_forwardingSlots
       (floatOutputs : Fin 4 → IntegerALU.Bus)
       (hasMAUProducer : Bool)
       (installed : ProofsLean.MNCore.Forwarding.Slots),
-      prepareParsedIntegerMatrixReadLineCycles (state.peRegisters welcomePE)
-          (stateForwardingSlots state welcomePE)
-          (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex welcomePE).group
-            (ParsedIntegerContext.ofLinearIndex welcomePE).l2b
-            (ParsedIntegerContext.ofLinearIndex welcomePE).l1b)
+      prepareParsedIntegerMatrixReadLineCycles (state.peRegisters firstPE)
+          (stateForwardingSlots state firstPE)
+          (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+            (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+            (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
           ((normalizedExpressions.map NormalizedExpr.toParsed).filter
             parsedExprIsIntegerMatrixReadStageInput)
           { directive := state.maskDirective
             context :=
-              { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-                bar0 := (state.peContext welcomePE).bar0
-                bar1 := (state.peContext welcomePE).bar1
-                tWord := (state.peContext welcomePE).tWord }
+              { (ParsedIntegerContext.ofLinearIndex firstPE) with
+                bar0 := (state.peContext firstPE).bar0
+                bar1 := (state.peContext firstPE).bar1
+                tWord := (state.peContext firstPE).tWord }
             elapsedWords := state.hazardClock } false = .ok (intWrites, intSlots, intBars) ∧
-      executeParsedFloatMAUsAtPE (state.peRegisters welcomePE)
-          (commitParsedMaskedWrites (state.peRegisters welcomePE) intWrites)
-          (stateForwardingSlots state welcomePE)
-          { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-            bar0 := (state.peContext welcomePE).bar0
-            bar1 := (state.peContext welcomePE).bar1
-            tWord := (state.peContext welcomePE).tWord }
+      executeParsedFloatMAUsAtPE (state.peRegisters firstPE)
+          (commitParsedMaskedWrites (state.peRegisters firstPE) intWrites)
+          (stateForwardingSlots state firstPE)
+          { (ParsedIntegerContext.ofLinearIndex firstPE) with
+            bar0 := (state.peContext firstPE).bar0
+            bar1 := (state.peContext firstPE).bar1
+            tWord := (state.peContext firstPE).tWord }
           (normalizedExpressions.map NormalizedExpr.toParsed) state.maskDirective
           ((normalizedExpressions.map NormalizedExpr.toParsed).any
             parsedExprHasSingleLineWriteMask) =
         .ok (floatFiles, floatBar0, floatBar1, floatOutputs, hasMAUProducer) ∧
-      updateSupportedPELineForwarding (stateForwardingSlots state welcomePE)
+      updateSupportedPELineForwarding (stateForwardingSlots state firstPE)
           (linePreparedSlots intSlots floatOutputs hasMAUProducer)
           ((normalizedExpressions.map NormalizedExpr.toParsed).any fun expression =>
             match expression.op with
@@ -1275,8 +1275,8 @@ theorem executeNormalizedLine_pe_forwardingSlots
             parsedExprIsIntegerProducer) hasMAUProducer
           ((normalizedExpressions.map NormalizedExpr.toParsed).any
             parsedExprIsMatrixReadProducer) = .ok installed ∧
-      stateForwardingSlots next welcomePE = fun unit cycle =>
-        if updateIntegerLineForwardingValid (state.forwardingValid welcomePE) installed
+      stateForwardingSlots next firstPE = fun unit cycle =>
+        if updateIntegerLineForwardingValid (state.forwardingValid firstPE) installed
             ((normalizedExpressions.map NormalizedExpr.toParsed).any fun expression =>
               match expression.op with
               | .noforward => true
@@ -1298,9 +1298,9 @@ theorem executeNormalizedLine_pe_forwardingSlots
     rw [← outerFilter]
     exact walkExecuted
   -- peel the first visited PE (PE 0) out of the walk
-  rw [finRange4096_eq_welcomePE_cons] at walkOnFull
-  have notMem : welcomePE ∉ (List.finRange 4095).map Fin.succ :=
-    welcomePE_not_mem_finRange4095_map_succ
+  rw [finRange4096_eq_firstPE_cons] at walkOnFull
+  have notMem : firstPE ∉ (List.finRange 4095).map Fin.succ :=
+    firstPE_not_mem_finRange4095_map_succ
   simp only [executeIntegerProducerLineAtPEs] at walkOnFull
   split at walkOnFull
   · simp at walkOnFull
@@ -1309,10 +1309,10 @@ theorem executeNormalizedLine_pe_forwardingSlots
     -- the tail leaves PE 0's forwarding alone
     have tailFrame := executeIntegerProducerLineAtPEs_forwarding_of_not_mem
       (normalizedExpressions.map NormalizedExpr.toParsed) ((List.finRange 4095).map Fin.succ)
-      middle nextPEs welcomePE notMem walkOnFull
+      middle nextPEs firstPE notMem walkOnFull
     -- the first step's core
     have coreExecuted : executeIntegerProducerLineAtPECore
-        (normalizedExpressions.map NormalizedExpr.toParsed) state welcomePE = .ok middle := by
+        (normalizedExpressions.map NormalizedExpr.toParsed) state firstPE = .ok middle := by
       unfold executeIntegerProducerLineAtPE at headExecuted
       split at headExecuted
       · simp at headExecuted
@@ -1320,16 +1320,16 @@ theorem executeNormalizedLine_pe_forwardingSlots
     obtain ⟨intWrites, intSlots, intBars, floatFiles, floatBar0, floatBar1, floatOutputs,
       hasMAUProducer, installed, preparedEq, floatEq, forwardEq, slotsEq⟩ :=
       executeIntegerProducerLineAtPECore_stateForwardingSlots_eq
-        (normalizedExpressions.map NormalizedExpr.toParsed) state middle welcomePE coreExecuted
+        (normalizedExpressions.map NormalizedExpr.toParsed) state middle firstPE coreExecuted
     refine ⟨intWrites, intSlots, intBars, floatFiles, floatBar0, floatBar1, floatOutputs,
       hasMAUProducer, installed, preparedEq, floatEq, forwardEq, ?_⟩
     rw [nextEq]
     have hnext : stateForwardingSlots { nextPEs with
         hazardClock := nextPEs.hazardClock + InstructionLine.cost (.pe normalizedExpressions)
-        l1bmTurnaroundValid := false } welcomePE = stateForwardingSlots nextPEs welcomePE := rfl
+        l1bmTurnaroundValid := false } firstPE = stateForwardingSlots nextPEs firstPE := rfl
     rw [hnext]
-    have hmiddle : stateForwardingSlots nextPEs welcomePE =
-        stateForwardingSlots middle welcomePE := by
+    have hmiddle : stateForwardingSlots nextPEs firstPE =
+        stateForwardingSlots middle firstPE := by
       funext unit cycle
       simp only [stateForwardingSlots, tailFrame.1, tailFrame.2]
     rw [hmiddle]
@@ -1384,25 +1384,25 @@ theorem executeNormalizedLine_pe_aluf_read
     ∃ (intWrites : List PreparedParsedMaskedWrite)
       (intSlots : ProofsLean.MNCore.Forwarding.Slots)
       (intBars : List (Bool × BitVec 12)),
-      prepareParsedIntegerMatrixReadLineCycles (state.peRegisters welcomePE)
-          (stateForwardingSlots state welcomePE)
-          (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex welcomePE).group
-            (ParsedIntegerContext.ofLinearIndex welcomePE).l2b
-            (ParsedIntegerContext.ofLinearIndex welcomePE).l1b)
+      prepareParsedIntegerMatrixReadLineCycles (state.peRegisters firstPE)
+          (stateForwardingSlots state firstPE)
+          (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+            (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+            (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
           ((normalizedExpressions.map NormalizedExpr.toParsed).filter
             parsedExprIsIntegerMatrixReadStageInput)
           { directive := state.maskDirective
             context :=
-              { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-                bar0 := (state.peContext welcomePE).bar0
-                bar1 := (state.peContext welcomePE).bar1
-                tWord := (state.peContext welcomePE).tWord }
+              { (ParsedIntegerContext.ofLinearIndex firstPE) with
+                bar0 := (state.peContext firstPE).bar0
+                bar1 := (state.peContext firstPE).bar1
+                tWord := (state.peContext firstPE).tWord }
             elapsedWords := state.hazardClock } false = .ok (intWrites, intSlots, intBars) ∧
       (∀ cycle : Fin 4,
-        stateForwardingSlots next welcomePE .alu cycle = intSlots .alu cycle) ∧
+        stateForwardingSlots next firstPE .alu cycle = intSlots .alu cycle) ∧
       (∀ (cycle : Fin 4) (value : IntegerALU.Bus), intSlots .alu cycle = .known value →
-        ParsedIntegerInput.readWithForwarding (next.peRegisters welcomePE)
-          (stateForwardingSlots next welcomePE) cycle (.forward .aluf false) = .ok value) := by
+        ParsedIntegerInput.readWithForwarding (next.peRegisters firstPE)
+          (stateForwardingSlots next firstPE) cycle (.forward .aluf false) = .ok value) := by
   have stepSuccess : executeIntegerProducerInstructionLine (.pe normalizedExpressions) state
       = .ok next := by
     simpa only [executeNormalizedLine, NormalizedLine.toInstruction?] using executed
@@ -1417,9 +1417,9 @@ theorem executeNormalizedLine_pe_aluf_read
       = .ok nextPEs := by
     rw [← outerFilter]
     exact walkExecuted
-  rw [finRange4096_eq_welcomePE_cons] at walkOnFull
-  have notMem : welcomePE ∉ (List.finRange 4095).map Fin.succ :=
-    welcomePE_not_mem_finRange4095_map_succ
+  rw [finRange4096_eq_firstPE_cons] at walkOnFull
+  have notMem : firstPE ∉ (List.finRange 4095).map Fin.succ :=
+    firstPE_not_mem_finRange4095_map_succ
   simp only [executeIntegerProducerLineAtPEs] at walkOnFull
   split at walkOnFull
   · simp at walkOnFull
@@ -1427,23 +1427,23 @@ theorem executeNormalizedLine_pe_aluf_read
   · rename_i middle headExecuted
     have tailFrame := executeIntegerProducerLineAtPEs_forwarding_of_not_mem
       (normalizedExpressions.map NormalizedExpr.toParsed) ((List.finRange 4095).map Fin.succ)
-      middle nextPEs welcomePE notMem walkOnFull
+      middle nextPEs firstPE notMem walkOnFull
     have coreExecuted : executeIntegerProducerLineAtPECore
-        (normalizedExpressions.map NormalizedExpr.toParsed) state welcomePE = .ok middle := by
+        (normalizedExpressions.map NormalizedExpr.toParsed) state firstPE = .ok middle := by
       unfold executeIntegerProducerLineAtPE at headExecuted
       split at headExecuted
       · simp at headExecuted
       · exact headExecuted
     obtain ⟨intWrites, intSlots, intBars, preparedEq, slotValues⟩ :=
       executeIntegerProducerLineAtPECore_alu_slot
-        (normalizedExpressions.map NormalizedExpr.toParsed) state middle welcomePE
+        (normalizedExpressions.map NormalizedExpr.toParsed) state middle firstPE
         hasALU noForward coreExecuted
-    have slotsFrame : stateForwardingSlots next welcomePE =
-        stateForwardingSlots middle welcomePE := by
+    have slotsFrame : stateForwardingSlots next firstPE =
+        stateForwardingSlots middle firstPE := by
       rw [nextEq]
       have hnext : stateForwardingSlots { nextPEs with
           hazardClock := nextPEs.hazardClock + InstructionLine.cost (.pe normalizedExpressions)
-          l1bmTurnaroundValid := false } welcomePE = stateForwardingSlots nextPEs welcomePE := rfl
+          l1bmTurnaroundValid := false } firstPE = stateForwardingSlots nextPEs firstPE := rfl
       rw [hnext]
       funext unit cycle
       simp only [stateForwardingSlots, tailFrame.1, tailFrame.2]
@@ -1453,11 +1453,11 @@ theorem executeNormalizedLine_pe_aluf_read
       exact slotValues cycle
     · intro cycle value known
       rw [slotsFrame]
-      have known' : stateForwardingSlots middle welcomePE .alu cycle = .known value := by
+      have known' : stateForwardingSlots middle firstPE .alu cycle = .known value := by
         rw [slotValues cycle]
         exact known
-      exact readWithForwarding_aluf_known (next.peRegisters welcomePE)
-        (stateForwardingSlots middle welcomePE) cycle value known'
+      exact readWithForwarding_aluf_known (next.peRegisters firstPE)
+        (stateForwardingSlots middle firstPE) cycle value known'
 
 /-- The `$aluf` payload a `.immediate` row prepares for one cycle. -/
 def immediateALUWrite (payload : BitVec 32) (sparse reduced : Bool)
@@ -1669,29 +1669,29 @@ theorem executeNormalizedLine_immediate_aluf_read
     (flush : Fin 4 → Option PEWordSelection)
     (intWrites : List PreparedParsedMaskedWrite)
     (intBars : List (Bool × BitVec 12))
-    (lowering : prepareParsedIntegerMatrixReadLineCycles (state.peRegisters welcomePE)
-        (stateForwardingSlots state welcomePE)
-        (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex welcomePE).group
-          (ParsedIntegerContext.ofLinearIndex welcomePE).l2b
-          (ParsedIntegerContext.ofLinearIndex welcomePE).l1b)
+    (lowering : prepareParsedIntegerMatrixReadLineCycles (state.peRegisters firstPE)
+        (stateForwardingSlots state firstPE)
+        (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+          (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+          (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
         [normalized.toParsed]
         { directive := state.maskDirective
           context :=
-            { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-              bar0 := (state.peContext welcomePE).bar0
-              bar1 := (state.peContext welcomePE).bar1
-              tWord := (state.peContext welcomePE).tWord }
+            { (ParsedIntegerContext.ofLinearIndex firstPE) with
+              bar0 := (state.peContext firstPE).bar0
+              bar1 := (state.peContext firstPE).bar1
+              tWord := (state.peContext firstPE).tWord }
           elapsedWords := state.hazardClock } false =
         .ok (intWrites,
-          immediateALUSlots (stateForwardingSlots state welcomePE) payload sparse false flush,
+          immediateALUSlots (stateForwardingSlots state firstPE) payload sparse false flush,
           intBars))
     (executed : executeNormalizedLine (.pe [normalized]) state = .ok next) :
     (∀ cycle : Fin 4,
-      stateForwardingSlots next welcomePE .alu cycle =
+      stateForwardingSlots next firstPE .alu cycle =
         .known (pack (immediateALUWrite payload sparse false (flush cycle)).data)) ∧
     (∀ cycle : Fin 4,
-      ParsedIntegerInput.readWithForwarding (next.peRegisters welcomePE)
-        (stateForwardingSlots next welcomePE) cycle (.forward .aluf false) =
+      ParsedIntegerInput.readWithForwarding (next.peRegisters firstPE)
+        (stateForwardingSlots next firstPE) cycle (.forward .aluf false) =
         .ok (pack (immediateALUWrite payload sparse false (flush cycle)).data)) := by
   have rows : ([normalized].map NormalizedExpr.toParsed).all
       parsedExprIsLineExecRow = true := by
@@ -1717,22 +1717,22 @@ theorem executeNormalizedLine_immediate_aluf_read
   obtain ⟨intWrites', intSlots', intBars', preparedEq, slotValues, reads⟩ :=
     executeNormalizedLine_pe_aluf_read [normalized] state next accepted rows hasALU noForward
       executed
-  have preparedEq' : prepareParsedIntegerMatrixReadLineCycles (state.peRegisters welcomePE)
-      (stateForwardingSlots state welcomePE)
-      (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex welcomePE).group
-        (ParsedIntegerContext.ofLinearIndex welcomePE).l2b
-        (ParsedIntegerContext.ofLinearIndex welcomePE).l1b)
+  have preparedEq' : prepareParsedIntegerMatrixReadLineCycles (state.peRegisters firstPE)
+      (stateForwardingSlots state firstPE)
+      (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+        (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+        (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
       [normalized.toParsed]
       { directive := state.maskDirective
         context :=
-          { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-            bar0 := (state.peContext welcomePE).bar0
-            bar1 := (state.peContext welcomePE).bar1
-            tWord := (state.peContext welcomePE).tWord }
+          { (ParsedIntegerContext.ofLinearIndex firstPE) with
+            bar0 := (state.peContext firstPE).bar0
+            bar1 := (state.peContext firstPE).bar1
+            tWord := (state.peContext firstPE).tWord }
         elapsedWords := state.hazardClock } false =
       .ok (intWrites', intSlots', intBars') := by
     simpa [stageInput, List.map_cons, List.map_nil] using preparedEq
-  have slotsEq : intSlots' = immediateALUSlots (stateForwardingSlots state welcomePE)
+  have slotsEq : intSlots' = immediateALUSlots (stateForwardingSlots state firstPE)
       payload sparse false flush := by
     rw [preparedEq'] at lowering
     exact congrArg (fun triple => triple.2.1) (StepResult.ok.inj lowering)

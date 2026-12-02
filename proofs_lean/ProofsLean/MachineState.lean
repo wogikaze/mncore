@@ -82,7 +82,7 @@ def rustSimulatorInitialState : State where
   darWriteAddress := ⟨0, by decide⟩
   mvCompletedTags := fun _ => false
   pendingMv := []
-  matrixRegisters := fun _ _ _ _ _ _ => 0
+  matrixRegisters := fun _ _ _ _ _ _ _ => 0
   forwarding := fun _ unit _ => .known (match unit with
     | .alu | .mau | .matrixRead | .l1ToPE => ⟨0, 0⟩)
   forwardingValid := fun _ _ _ => false

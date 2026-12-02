@@ -1,9 +1,19 @@
-import ProofsLean.ConvertEndianLowerBound
-import ProofsLean.CendTwoLinesJoint
+import ProofsLean.ALUReadSetBound
+import ProofsLean.ConvertEndian
+import ProofsLean.ALURequestProvenance
 
-/-! # `12.convert-endian` — the judge-accepted three-line answer
+/-! # `12.convert-endian`: specification and the three-line answer
 
-This module names the public answer
+This module and its successors (`CendAnswerExec`, `CendLine1Walk`, `CendTail`,
+`CendTailExec`, `CendFinal`, `CendTailWalk`, `CendTailAssembly`) are the one
+complete example in this tree of proving that a concrete VSM program meets an
+all-input specification on the whole-machine value model.  They are kept as a
+technique reference for program-equivalence proofs: the same symbolic
+execution of `executeNormalizedLine` (issue pre-checks, the 4096-PE walk, the
+integer four-cycle preparation, the float-MAU stage, the forwarding update and
+the masked commit) is what relating two programs requires.
+
+This module states the problem and names the public answer
 
 ```
 imm i"0x34f80010" $r0v
@@ -11,84 +21,20 @@ ibsl $m0v $aluf $r8v; fvfma $aluf $aluf $aluf $s0v
 sbsl $aluf $mauf $n[1,0,3,2]
 ```
 
-as a `ProofsLean.Program cendSealedMachine`, proves that it is exactly the
-normalization of the public answer's parsed expression groups
-(`answerExpressionLines?`), that it has three unit-cost lines (score three),
-and states the optimality conclusion `Optimal cendSealedMachine cendSpec
-cendAnswer` from the two residuals of `CendTwoLinesJoint` **plus** the answer's
-`Correct` statement.
+as a `ProofsLean.Program cendSealedMachine`:
 
-## Status of the upper bound (read this before quoting any theorem)
+* §0 the specification: `cendInitialState` (the input word in LM0 long word
+  `0` of every PE), `cendSealedMachine` (the sealed value model) and
+  `cendSpec` (LM1 long word `0` of PE 0 is `byteSwap64 input`);
+* §1–§2 the answer lines and their agreement with the repository's own parser
+  (`cendAnswer_parsed`, `cendAnswerGroups_normalized`);
+* §2b the issue checker accepts all three lines and all executor pre-checks
+  pass (`cendAnswer_prechecks`);
+* §3 the line costs.
 
-`Correct cendSealedMachine cendSpec cendAnswer` is **not proved here and is not
-proved anywhere in this tree**.  It is carried as an explicit hypothesis of
-`cendOptimal` (`cendAnswerCorrect`).  The reason is the executor link, not the
-datapath:
-
-* the datapath of the three lines is proved (`ConvertEndian.answerDatapath`,
-  `answerDatapath_is_byteSwap`, `answerProgram_parsed_second_line_readback`,
-  `answerMemoryCycle_byteSwap`), but that is a *hand-written* value model
-  (`ibsl`, `packedSingleFma`, `sbslWithShift`, `selector2103`), not a reduction
-  of `executeNormalizedLine`;
-* `Correct` needs the *whole-machine* value transition
-  `executeNormalizedLine line.toNormalizedLine` (i.e.
-  `executeIntegerProducerInstructionLine`) to be symbolically executed on these
-  three lines for an arbitrary input word: the issue checks, the 4096-PE walk
-  (`executeIntegerProducerLineAtPEs`), the integer four-cycle preparation
-  (`prepareParsedIntegerMatrixReadLineCycles`), the float-MAU stage
-  (`executeParsedFloatMAUsAtPE`), the forwarding update
-  (`updateSupportedPELineForwarding`) and the masked commit
-  (`commitParsedMaskedWrites`) with the `[1,0,3,2]` LM1 destination selector;
-* no theorem in this tree computes that transition for the answer's lines.
-  `CendTwoLines.lean` records the same gap ("The official three-line answer has
-  not been connected to `executeNormalizedLine` in this module, so its `Correct`
-  is an explicit hypothesis"), and every `Cend*` module spends its effort on the
-  converse direction (refuting one- and two-line programs).
-
-What is proved here is therefore:
-
-* the answer's shape and its agreement with the repository's own restricted
-  parser (`cendAnswer_parsed`, `cendAnswerGroups_normalized`);
-* the score (`cendAnswer_score : score ... = 3`);
-* **the issue checker accepts all three lines**
-  (`cendImmExpr_legal`, `cendParallelExpr_legal`, `cendSbslExpr_legal`, hence
-  `cendImmExpr_check`, `cendParallelExpr_check`, `cendSbslExpr_check`), and all
-  four pre-checks the executor runs before the PE walk
-  (`cendAnswer_prechecks`: accepted, no pending wait tag, no Rust-unsupported
-  ALU row, every producer supported) — so a failed execution cannot be blamed
-  on the issue or wait tests;
-* the optimality assembly from the two residuals plus the open `Correct`.
-
-What is *not* proved is the PE walk, the forwarding update and the commit, i.e.
-the value transition itself.  The missing statement is isolated as
-`CendAnswerExecutorLink`.
-
-## Trust report
-
-`answerDatapath_is_byteSwap` (and everything built on it:
-`answerProgram_eq_answerDatapath`, `answerProgram_parsed_second_line_readback`,
-`answerMemoryCycle_readback`, `answerMemoryCycle_byteSwap`,
-`answerDatapath_involutive`, `abstractConvertEndian_is_byteSwap`) depends on the
-native axiom `ConvertEndian.answerDatapath_is_byteSwap._native.bv_decide.ax_1_5`.
-`integerAlu_ibsl_matches` / `integerAlu_sbsl_matches` carry their own native
-`bv_decide` axioms.  The axiom-free replacements in `ByteSwapKernel.lean`
-(`byteSwap64_involutive_kernel`, `byteSwap64_injective_kernel`) are **not**
-sufficient here: they only replace the `byteSwap64` facts, not the datapath
-identity.  The optimality assembly below (`cendOptimal_of_commitShape`,
-`cendLowerBound_three_of_commitShape`) is itself native-axiom-free.
-
-Nothing in *this* module uses the datapath identity or any `bv_decide` lemma:
-`cendAnswer_parsed`, the legality/acceptance theorems, the score and the
-conditional `cendOptimal` all have the trust closure
-`{propext, Classical.choice, Quot.sound}` only (see the `#print axioms` block at
-the end of the file).  A future proof of `CendAnswerExecutorLink` will need the
-byte-swap identity at the end; if it closes that step with
-`answerDatapath_is_byteSwap`, the resulting `Correct` (and every `Optimal`
-built on it) will inherit
-`ConvertEndian.answerDatapath_is_byteSwap._native.bv_decide.ax_1_5`.  To avoid
-that, the final identity has to be re-proved structurally against
-`ByteSwapKernel.byteSwap64Kernel` (the kernel lemmas alone replace only the
-`byteSwap64` side, not `answerDatapath`).
+The correctness theorem itself, `cendAnswerCorrect : ProofsLean.Correct
+cendSealedMachine cendSpec cendAnswer`, is proved unconditionally in
+`CendTailAssembly.lean`.
 
 No `sorry`, no `admit`, no `native_decide`, no new axioms.
 -/
@@ -98,6 +44,74 @@ namespace ProofsLean.MNCore
 open Issue
 open PEMemory
 open ProofsLean.MNCore.ConvertEndian
+
+/-! ## 0. The specification
+
+The input is one 64-bit word in LM0 long word `0` of every PE; the output is
+LM1 long word `0` of PE 0, which must be the byte-swapped input. -/
+
+/-- Zero-initialised PE register file carrying the observed PE's input word in
+LM0 long word `0` (the two 32-bit words, most significant first).  LM1, the GRF
+files, `T` and the mask registers are zero, matching `Machine::new`. -/
+def cendInitialPERegisters (input : BitVec 64) : IntegerRegisterFiles :=
+  { zeroInitialPERegisterFiles with
+    lm0 := fun address =>
+      if address.val = 0 then input.extractLsb' 32 32
+      else if address.val = 1 then input.extractLsb' 0 32
+      else 0 }
+
+/-- The initial whole-machine state of the PE-0 projection: every PE carries
+the same input word. -/
+def cendInitialState (input : BitVec 64) : State :=
+  { rustSimulatorInitialState with
+    peRegisters := fun _ => cendInitialPERegisters input }
+
+theorem cendInitialState_peRegisters (input : BitVec 64) (pe : PEId) :
+    (cendInitialState input).peRegisters pe = cendInitialPERegisters input := rfl
+
+theorem cendInitialState_maskDirective (input : BitVec 64) :
+    (cendInitialState input).maskDirective = rustSimulatorInitialState.maskDirective := rfl
+
+theorem cendInitialState_context (input : BitVec 64) (pe : PEId) :
+    (cendInitialState input).peContext pe = ParsedIntegerContext.ofLinearIndex pe := rfl
+
+/-- The observed LM0 long word of the initial state is the input word. -/
+theorem cendInitialLm0_readPair (input : BitVec 64) :
+    FloatPEMemory.readPair .lm0 (cendInitialPERegisters input).lm0
+      ⟨0, by decide⟩ = input := by
+  unfold FloatPEMemory.readPair PEMemory.readWords PEMemory.advance PEMemory.count
+    PEMemory.Width.words PEMemory.Bank.capacity cendInitialPERegisters
+  simp only [Fin.val_zero, Nat.reduceAdd]
+  simp
+  exact BitVec.extractLsb'_append_extractLsb' 
+
+/-- The observed PE (`n0c0b0m0p0`). -/
+abbrev cendPE : PEId := firstPE
+
+/-- The observed output pair (LM1 long word `0`) of a state. -/
+def cendOutputPair (state : State) : BitVec 64 :=
+  FloatPEMemory.readPair .lm1 (state.peRegisters cendPE).lm1 ⟨0, by decide⟩
+
+/-- The sealed whole-machine value model of Convert Endian. -/
+noncomputable def cendSealedMachine : ProofsLean.Machine where
+  Line := InstructionLine
+  State := State
+  Input := BitVec 64
+  step := fun line state =>
+    match executeNormalizedLine line.toNormalizedLine state with
+    | .ok next => some next
+    | _ => none
+  legal := fun _ => true
+  lineCost := InstructionLine.cost
+  positiveCost := InstructionLine.cost_positive
+
+/-- The Convert Endian problem on the sealed machine, observed at PE 0 and
+at LM1 long address `0`. -/
+noncomputable def cendSpec : ProofsLean.Problem cendSealedMachine where
+  admissible := fun _ => True
+  initial := cendInitialState
+  post := fun input state => cendOutputPair state = byteSwap64 input
+
 
 /-! ## 1. The three answer lines
 
@@ -212,8 +226,7 @@ acceptance is a prerequisite for `Correct`.  It is proved here for all three
 answer lines by unfolding the concrete `Legal` conjunction. -/
 
 /-- Unfold the concrete legality conjunction of a `12.convert-endian` answer
-line and discharge it by evaluation.  Same shape as
-`PlusTwoLowerBound.plusTwoLine1_check`. -/
+line and discharge it by evaluation. -/
 macro "cend_legal" : tactic =>
   `(tactic|
     (unfold LegalParsedLine projectLine projectFrom ParsedExpr.toIssueExpr
@@ -379,10 +392,9 @@ theorem cendAnswer_prechecks (input : BitVec 64) :
   · decide
   · decide
 
-/-! ## 3. Score
+/-! ## 3. Line costs
 
-The answer has three lines, each of cost one, so its score is three.  This is
-`CendTwoLines.cendAnswer_score_three` at the concrete answer. -/
+The answer has three lines, each of cost one. -/
 
 theorem cendAnswer_length : cendAnswer.length = 3 := rfl
 
@@ -401,49 +413,16 @@ theorem cendAnswer_unitCost :
     · simp at empty
   rcases shape with rfl | rfl | rfl <;> rfl
 
-/-- **The official answer scores three.** -/
-theorem cendAnswer_score : ProofsLean.score cendSealedMachine cendAnswer = 3 :=
-  cendAnswer_score_three cendAnswer cendAnswer_length cendAnswer_unitCost
-
-/-! ## 4. The missing upper bound
+/-! ## 4. The correctness statement
 
 `Correct cendSealedMachine cendSpec cendAnswer` is the whole-machine statement
 that the three steps succeed for every input and that the observed LM1 long
-word `0` is `byteSwap64 input`.  It is *not* proved in this tree: see the module
-header.  It is isolated here so that (a) it is a named obligation rather than an
-anonymous hypothesis, and (b) every theorem below records it explicitly. -/
+word `0` is `byteSwap64 input`.  It is named here and proved in
+`CendTailAssembly.lean` (`cendAnswerCorrect`). -/
 
-/-- **The open upper bound.**  The three-line answer is correct on the sealed
-whole-machine value model.  This is the statement that still has to be proved by
-symbolically executing `executeNormalizedLine` on the three lines; nothing in
-this module (or in the tree) establishes it. -/
+/-- The three-line answer is correct on the sealed whole-machine value model. -/
 def CendAnswerExecutorLink : Prop :=
   ProofsLean.Correct cendSealedMachine cendSpec cendAnswer
-
-/-- `cendOptimal` from the two lower-bound residuals and the (open) correctness
-of the answer.  The commit-shape residual `CendTwoLineCommitShape` and the
-one-line residual `CendPELinesRefuted` stay hypotheses, as does
-`cendAnswerCorrect`. -/
-theorem cendOptimal (cendAnswerCorrect : ProofsLean.Correct cendSealedMachine
-      cendSpec cendAnswer)
-    (peLines : CendPELinesRefuted) (shape : CendTwoLineCommitShape) :
-    ProofsLean.Optimal cendSealedMachine cendSpec cendAnswer :=
-  cendOptimal_of_commitShape peLines shape cendAnswer cendAnswerCorrect
-    cendAnswer_length cendAnswer_unitCost
-
-/-- The same assembly with the open obligation named: from
-`CendAnswerExecutorLink` (and the two residuals) the answer is optimal. -/
-theorem cendOptimal_of_executorLink (link : CendAnswerExecutorLink)
-    (peLines : CendPELinesRefuted) (shape : CendTwoLineCommitShape) :
-    ProofsLean.Optimal cendSealedMachine cendSpec cendAnswer :=
-  cendOptimal link peLines shape
-
-/-- The lower bound at three, unconditionally in the answer: the answer's
-optimality reduces to its correctness plus the two residuals. -/
-theorem cendAnswer_optimal_iff (peLines : CendPELinesRefuted)
-    (shape : CendTwoLineCommitShape) :
-    CendAnswerExecutorLink → ProofsLean.Optimal cendSealedMachine cendSpec cendAnswer :=
-  fun link => cendOptimal_of_executorLink link peLines shape
 
 /-! ## 5. Trust report -/
 
@@ -461,9 +440,5 @@ theorem cendAnswer_optimal_iff (peLines : CendPELinesRefuted)
 #print axioms cendAnswer_eq_normalized
 #print axioms cendAnswer_length
 #print axioms cendAnswer_unitCost
-#print axioms cendAnswer_score
-#print axioms cendOptimal
-#print axioms cendOptimal_of_executorLink
-#print axioms cendAnswer_optimal_iff
 
 end ProofsLean.MNCore

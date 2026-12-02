@@ -55,13 +55,11 @@ to the line-execution algebra of `ProofsLean.LineExec`.
   `cendImm_lineCycles_any`: the whole four-cycle integer preparation of line 1
   is the same at every one of the 4096 PEs.
 
-* **The optimality assembly.**  `CendAnswerExecResidual` names exactly the two
+* **The assembly.**  `CendAnswerExecResidual` names exactly the two
   remaining computations; `cendAnswerCorrect_of_residual` turns it into
-  `Correct cendSealedMachine cendSpec cendAnswer`,
-  `cendAnswerExecutorLink_of_residual` into `CendAnswerExecutorLink`, and
-  `cendOptimal_of_residual` into `Optimal cendSealedMachine cendSpec
-  cendAnswer` given the two lower-bound shapes (`CendPELinesRefuted`,
-  `CendTwoLineCommitShape`).
+  `Correct cendSealedMachine cendSpec cendAnswer` and
+  `cendAnswerExecutorLink_of_residual` into `CendAnswerExecutorLink`.  Both
+  residuals are discharged by `CendTailExec.lean` … `CendTailAssembly.lean`.
 
 ## What remains (the exact residuals)
 
@@ -178,7 +176,6 @@ theorem prepareParsedIntegerMatrixReadLineCycles_singleton
   unfold prepareParsedIntegerMatrixReadLineCycles
   exact prepareParsedIntegerMatrixReadLineExpressions_singleton files oldSlots store expression
     control _ _ reduced writes slots bars prepared
-
 
 /-! ## 3. The concrete data of the answer lines -/
 
@@ -392,10 +389,10 @@ theorem cendImm_noForward :
 /-- The mask control of line 1 at the initial state. -/
 def cendControl (input : BitVec 64) : ParsedMaskExecutionControl where
   directive := (cendInitialState input).maskDirective
-  context := { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-    bar0 := ((cendInitialState input).peContext welcomePE).bar0
-    bar1 := ((cendInitialState input).peContext welcomePE).bar1
-    tWord := ((cendInitialState input).peContext welcomePE).tWord }
+  context := { (ParsedIntegerContext.ofLinearIndex firstPE) with
+    bar0 := ((cendInitialState input).peContext firstPE).bar0
+    bar1 := ((cendInitialState input).peContext firstPE).bar1
+    tWord := ((cendInitialState input).peContext firstPE).tWord }
   elapsedWords := (cendInitialState input).hazardClock
 
 /-- The explicit write list of line 1's integer stage: one destination write and
@@ -413,15 +410,15 @@ def cendImmALUWrite : PreparedParsedMaskedWrite :=
 /-- **Line 1's integer ALU cycles, with the explicit write list.** -/
 theorem cendImm_aluCycles (input : BitVec 64) :
     prepareParsedIntegerALUExprCycles (cendInitialPERegisters input)
-        (stateForwardingSlots (cendInitialState input) welcomePE)
-        (stateForwardingSlots (cendInitialState input) welcomePE)
+        (stateForwardingSlots (cendInitialState input) firstPE)
+        (stateForwardingSlots (cendInitialState input) firstPE)
         cendImmExpr.normalize.toParsed (cendControl input) false false false =
       .ok ([cendImmWrite 0] ++ [cendImmALUWrite] ++ [cendImmWrite 1] ++ [cendImmALUWrite] ++
         [cendImmWrite 2] ++ [cendImmALUWrite] ++ [cendImmWrite 3] ++ [cendImmALUWrite],
-        immediateALUSlots (stateForwardingSlots (cendInitialState input) welcomePE)
+        immediateALUSlots (stateForwardingSlots (cendInitialState input) firstPE)
           0x34F80010 false false (fun _ => none)) := by
   let files := cendInitialPERegisters input
-  let oldSlots := stateForwardingSlots (cendInitialState input) welcomePE
+  let oldSlots := stateForwardingSlots (cendInitialState input) firstPE
   let expression := cendImmExpr.normalize.toParsed
   let control := cendControl input
   let s0 : ProofsLean.MNCore.Forwarding.Slots := oldSlots
@@ -523,9 +520,9 @@ theorem cendImm_aluCycles (input : BitVec 64) :
 /-- The matrix-read store of line 1 at the initial state. -/
 def cendMatrixStore (input : BitVec 64) : ParsedMatrixReadStore :=
   (cendInitialState input).matrixRegisters
-    (ParsedIntegerContext.ofLinearIndex welcomePE).group
-    (ParsedIntegerContext.ofLinearIndex welcomePE).l2b
-    (ParsedIntegerContext.ofLinearIndex welcomePE).l1b
+    (ParsedIntegerContext.ofLinearIndex firstPE).group
+    (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+    (ParsedIntegerContext.ofLinearIndex firstPE).l1b
 
 /-- The operator of line 1's parsed row. -/
 theorem cendImm_op : cendImmExpr.normalize.toParsed.op = .immediate 0x34F80010 false := rfl
@@ -534,12 +531,12 @@ theorem cendImm_op : cendImmExpr.normalize.toParsed.op = .immediate 0x34F80010 f
 writes and its four `$aluf` slots; it writes no BAR update. -/
 theorem cendImm_rowExpression (input : BitVec 64) :
     prepareParsedIntegerMatrixReadLineExpression (cendInitialPERegisters input)
-        (stateForwardingSlots (cendInitialState input) welcomePE)
-        (stateForwardingSlots (cendInitialState input) welcomePE)
+        (stateForwardingSlots (cendInitialState input) firstPE)
+        (stateForwardingSlots (cendInitialState input) firstPE)
         (cendMatrixStore input) cendImmExpr.normalize.toParsed (cendControl input)
         false false false =
       .ok (cendImmWrites,
-        immediateALUSlots (stateForwardingSlots (cendInitialState input) welcomePE)
+        immediateALUSlots (stateForwardingSlots (cendInitialState input) firstPE)
           0x34F80010 false false (fun _ => none), []) := by
   unfold prepareParsedIntegerMatrixReadLineExpression
   rw [cendImm_op]
@@ -553,19 +550,19 @@ theorem cendImm_rowExpression (input : BitVec 64) :
 row's own preparation: this is the singleton-fold residual, discharged. -/
 theorem cendImm_lineCycles (input : BitVec 64) :
     prepareParsedIntegerMatrixReadLineCycles (cendInitialPERegisters input)
-        (stateForwardingSlots (cendInitialState input) welcomePE) (cendMatrixStore input)
+        (stateForwardingSlots (cendInitialState input) firstPE) (cendMatrixStore input)
         [cendImmExpr.normalize.toParsed] (cendControl input) false =
       .ok (cendImmWrites,
-        immediateALUSlots (stateForwardingSlots (cendInitialState input) welcomePE)
+        immediateALUSlots (stateForwardingSlots (cendInitialState input) firstPE)
           0x34F80010 false false (fun _ => none), []) := by
   unfold prepareParsedIntegerMatrixReadLineCycles
   dsimp only
   simp only [cendImm_noMask]
   exact prepareParsedIntegerMatrixReadLineExpressions_singleton
-    (cendInitialPERegisters input) (stateForwardingSlots (cendInitialState input) welcomePE)
+    (cendInitialPERegisters input) (stateForwardingSlots (cendInitialState input) firstPE)
     (cendMatrixStore input) cendImmExpr.normalize.toParsed (cendControl input)
     false false false cendImmWrites
-    (immediateALUSlots (stateForwardingSlots (cendInitialState input) welcomePE)
+    (immediateALUSlots (stateForwardingSlots (cendInitialState input) firstPE)
       0x34F80010 false false (fun _ => none)) []
     (cendImm_rowExpression input)
 
@@ -577,10 +574,10 @@ theorem cendLine1_aluf (input : BitVec 64) (next : State)
     (executed : executeNormalizedLine (.pe [cendImmExpr.normalize])
       (cendInitialState input) = .ok next) :
     (∀ cycle : Fin 4,
-      stateForwardingSlots next welcomePE .alu cycle = .known (pack cendImmALUWrite.data)) ∧
+      stateForwardingSlots next firstPE .alu cycle = .known (pack cendImmALUWrite.data)) ∧
     (∀ cycle : Fin 4,
-      ParsedIntegerInput.readWithForwarding (next.peRegisters welcomePE)
-        (stateForwardingSlots next welcomePE) cycle (.forward .aluf false) =
+      ParsedIntegerInput.readWithForwarding (next.peRegisters firstPE)
+        (stateForwardingSlots next firstPE) cycle (.forward .aluf false) =
         .ok (pack cendImmALUWrite.data)) := by
   have isImmediate : cendImmExpr.normalize.toParsed.op = .immediate 0x34F80010 false := cendImm_op
   have h := executeNormalizedLine_immediate_aluf_read cendImmExpr.normalize
@@ -653,13 +650,6 @@ theorem cendAnswerExecutorLink_of_residual (residual : CendAnswerExecResidual) :
     CendAnswerExecutorLink :=
   cendAnswerCorrect_of_residual residual
 
-/-- **Unconditional optimality from the residual and the two lower-bound
-shapes** (`CendPELinesRefuted`, `CendTwoLineCommitShape`). -/
-theorem cendOptimal_of_residual (residual : CendAnswerExecResidual)
-    (peLines : CendPELinesRefuted) (shape : CendTwoLineCommitShape) :
-    ProofsLean.Optimal cendSealedMachine cendSpec cendAnswer :=
-  cendOptimal_of_executorLink (cendAnswerExecutorLink_of_residual residual) peLines shape
-
 /-- **The value in line 1's `.alu` slot**: the immediate bus
 `⟨0x34F80010 ++ 0x34F80010, 0x34F80010 ++ 0x34F80010⟩`. -/
 theorem cendImmALUWrite_value :
@@ -674,12 +664,12 @@ theorem cendLine1_aluf_value (input : BitVec 64) (next : State)
     (executed : executeNormalizedLine (.pe [cendImmExpr.normalize])
       (cendInitialState input) = .ok next) :
     (∀ cycle : Fin 4,
-      stateForwardingSlots next welcomePE .alu cycle =
+      stateForwardingSlots next firstPE .alu cycle =
         .known (⟨(0x34F80010 : BitVec 32) ++ (0x34F80010 : BitVec 32),
           (0x34F80010 : BitVec 32) ++ (0x34F80010 : BitVec 32)⟩ : IntegerALU.Bus)) ∧
     (∀ cycle : Fin 4,
-      ParsedIntegerInput.readWithForwarding (next.peRegisters welcomePE)
-        (stateForwardingSlots next welcomePE) cycle (.forward .aluf false) =
+      ParsedIntegerInput.readWithForwarding (next.peRegisters firstPE)
+        (stateForwardingSlots next firstPE) cycle (.forward .aluf false) =
         .ok (⟨(0x34F80010 : BitVec 32) ++ (0x34F80010 : BitVec 32),
           (0x34F80010 : BitVec 32) ++ (0x34F80010 : BitVec 32)⟩ : IntegerALU.Bus)) := by
   obtain ⟨slots, reads⟩ := cendLine1_aluf input next executed
@@ -701,7 +691,6 @@ theorem cendLine1_aluf_value (input : BitVec 64) (next : State)
 #print axioms cendLine1_aluf
 #print axioms cendLine1_aluf_value
 #print axioms cendAnswerCorrect_of_residual
-#print axioms cendOptimal_of_residual
 
 /-! ## 4b. PE-independence of line 1's preparation
 
@@ -783,7 +772,6 @@ theorem cendImm_prepared_any (files : IntegerRegisterFiles) (cycle : Fin 4) :
     evaluateParsedIntegerAlu, ParsedOp.executionRequest, evaluateParsedExecutionRequest,
     parsedOutputAfterFlush, Bool.false_eq_true, ite_false]
   rw [unpackALUBus_self]
-
 
 /-- **Line 1's ALU cycle chain at an arbitrary PE.**  Same replay as
 `cendImm_aluCycles`, with the state only entering through the mask directive and
@@ -915,7 +903,6 @@ theorem cendImm_lineCycles_any (files : IntegerRegisterFiles)
 #print axioms cendImm_destination_any
 #print axioms cendImm_lowered_any
 #print axioms cendImm_prepared_any
-
 
 /-! ## 4c. Line 1's per-PE core step
 

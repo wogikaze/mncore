@@ -1,9 +1,8 @@
 import ProofsLean.InputDependenceChannels
 import ProofsLean.FootprintReconciled
 import ProofsLean.PlainALUDestination
-import ProofsLean.WelcomeWholeMachineOptimal
 
-/-! # The two residuals of the channel-aware input-dependence contract
+/-! # Discharging the channel-aware contract for plain-ALU lines
 
 `ProofsLean/InputDependenceChannels.lean` reduces the plain-ALU `.pe` contract to
 two Props, `PEPreparedListCongruent footprint expressions` (the executor's
@@ -35,8 +34,8 @@ The proof proceeds exactly through the executor:
   `PEPreparedListCongruentStrong` that also pins the prepared slots and BAR
   updates (needed by the channel frame).
 * `pepreparedListCongruent_concrete_of_covers`: the same at the concrete
-  footprint `plusTwoLineFootprint`, from the named residual
-  `PlusTwoLineFootprintCoversPreparedReads` (the reconciliation between the
+  footprint `lineReadFootprint`, from the named residual
+  coverage statement of `FootprintCoverage.lean` (the reconciliation between the
   hazard-event lowering and the executor's nine-way lowering).
 
 ## 2. The channel frame (the stated `PEChannelFrame` is *false*; its repair is closed)
@@ -62,37 +61,16 @@ the walk frame (unvisited PEs are untouched), the per-PE core extraction
 formula `lineForwardingChannel`.  `nop` and `mv` satisfy it unconditionally, and
 `PEChannelFrame` implies it.
 
-## 3. The plus-two kernel
+## 3. The plain-ALU line contract
 
 `plain_pe_lineDeterminedAtChan_of_preparedOn` redoes the whole `.pe` reduction
-with the repaired frame, and `plain_pe_lineDeterminedAtChan_concrete` discharges
-plain-ALU lines at the concrete footprint from the coverage residual alone.
-`plusTwoWriteDeterminationChan_of_all_discharged` gives
-`PlusTwoWriteDeterminationChan` — the channel-aware replacement of the old false
-`PlusTwoWriteDetermination` — for programs whose lines are `nop`, `mv` or plain
-`.pe`, and
-`plusTwo_not_correct_of_concrete_footprint_avoids_chan_of_discharged` is the
-end-to-end "a program that never reads input `j` is incorrect" theorem at the
-concrete footprint and the channel-aware contract.
+with the repaired frame.  What it still needs is a footprint that covers every
+word the executor's nine-way lowering reads (`preparedListReadSet`); for `.alu`
+rows that coverage of `lineReadFootprint` is proved in `ALUReadSetBound.lean`
+(`.zero`/`.immediate` rows read their own destination, see
+`FootprintCoverage.lean` §6).
 
-## 4. The exact remaining residual
-
-```
-def PlusTwoLineFootprintCoversPreparedReads : Prop :=
-  ∀ expressions, (map toParsed expressions).all parsedExprIsPlainIntegerALU = true →
-    ∀ state,
-      preparedListReadSet (state.peRegisters plusTwoPE).maskRegisters
-        ((map toParsed expressions).filter parsedExprIsIntegerMatrixReadStageInput)
-        (parsedPEHazardControl state plusTwoPE)
-      ⊆ plusTwoLineFootprint (.pe expressions) state
-```
-
-i.e. the hazard-event read footprint covers every word the executor's nine-way
-lowering reads.  This is the only statement not discharged here (beyond the
-line classes that are not analysed at all, e.g. float/matrix families).
-
-No `sorry`, no `admit`, no `native_decide`, no new axioms, no existing module is
-edited. -/
+No `sorry`, no `admit`, no `native_decide`, no new axioms. -/
 
 namespace ProofsLean.MNCore
 
@@ -413,7 +391,6 @@ theorem prepareParsedMaskedConstantWrites_congr
       | unknown => rfl
       | ok write => dsimp only; rw [ih']
 
-
 /-! ## 3. The read set of one lowered ALU cycle -/
 
 /-- The words a `ParsedMaskedIntegerAccesses` pair reads, as an option. -/
@@ -504,8 +481,6 @@ def aluCycleReadSet (registers : ProofsLean.MNCore.Masks.RegisterFile)
         directive hasSingleLineMask c.group c.l2b c.l1b c.mab c.pe cycle c.bar0 c.bar1 c.tWord)
   | _ => ∅
 
-
-
 /-! ## 4. One lowered ALU cycle is a function of its reads -/
 
 /-- **The `.zero` / `.immediate` branch.**  The constant-producer preparation
@@ -589,7 +564,6 @@ theorem prepareParsedIntegerALUExprCycle_congr_constant
                 rw [writesEq] at hA
                 exact Prod.mk.inj (StepResult.ok.inj (hA.symm.trans hB))
 
-
 /-- **One lowered ALU cycle is a function of its reads.**  Two successful runs
 of `prepareParsedIntegerALUExprCycle` on files that agree on the mask-register
 file and on every word of the cycle's read set prepare the same write list and
@@ -641,7 +615,7 @@ theorem prepareParsedIntegerALUExprCycle_congr
                   have covered : ∀ w, w ∈ maskedIntegerReads accesses → w ∈ R :=
                     fun w hw => readsWithin (by
                       simp only [aluCycleReadSet, hop, d1, optionMaskedReads, Set.mem_union]
-                      tauto)
+                      simp [hw])
                   have same :=
                     prepareParsedMaskedWriteWithForwarding_congr_of_agree filesA filesB oldSlotsA
                       cycle accesses reduced
@@ -682,7 +656,7 @@ theorem prepareParsedIntegerALUExprCycle_congr
                           fun w hw => readsWithin (by
                             simp only [aluCycleReadSet, hop, d1, d2, optionMaskedListReads,
                               Set.mem_union]
-                            tauto)
+                            simp [hw])
                         have same :=
                           prepareParsedMaskedWriteWithForwarding_congr_of_agree filesA filesB
                             oldSlotsA cycle access reduced
@@ -731,7 +705,7 @@ theorem prepareParsedIntegerALUExprCycle_congr
                                   (fun w hw => agree w (readsWithin (by
                                     simp only [aluCycleReadSet, hop, d1, d2, d3, optionMaskReads,
                                       Set.mem_union]
-                                    tauto)))
+                                    simp [hw])))
                               rw [pA, pB] at same
                               have writeEq : writeA = writeB := StepResult.ok.inj same
                               obtain ⟨slotsA', hupdA⟩ :=
@@ -772,7 +746,7 @@ theorem prepareParsedIntegerALUExprCycle_congr
                                   (fun w hw => agree w (readsWithin (by
                                     simp only [aluCycleReadSet, hop, d1, d2, d3, d4,
                                       optionNoWriteReads, Set.mem_union]
-                                    tauto)))
+                                    simp [hw])))
                               rw [pA, pB] at same
                               have writeEq : writeA = writeB := StepResult.ok.inj same
                               obtain ⟨slotsA', hupdA⟩ :=
@@ -814,7 +788,7 @@ theorem prepareParsedIntegerALUExprCycle_congr
                                       (fun w hw => agree w (readsWithin (by
                                         simp only [aluCycleReadSet, hop, d1, d2, d3, d4, d5,
                                           optionBarReads, Set.mem_union]
-                                        tauto)))
+                                        simp [hw])))
                                   rw [pA, pB] at same
                                   have writeEq : writeA = writeB := StepResult.ok.inj same
                                   obtain ⟨slotsA', hupdA⟩ :=
@@ -862,7 +836,7 @@ theorem prepareParsedIntegerALUExprCycle_congr
                                               (fun w hw => agree w (readsWithin (by
                                                 simp only [aluCycleReadSet, hop, d1, d2, d3, d4,
                                                   d5, d6, optionMaskInputReads, Set.mem_union]
-                                                tauto)))
+                                                simp [hw])))
                                           rw [pA, pB] at same
                                           have writeEq : writeA = writeB := StepResult.ok.inj same
                                           obtain ⟨slotsA', hupdA⟩ :=
@@ -914,7 +888,7 @@ theorem prepareParsedIntegerALUExprCycle_congr
                                                       d4, d5, d6, d7,
                                                       optionMaskMemoryThenInputReads,
                                                       Set.mem_union]
-                                                    tauto)))
+                                                    simp [hw])))
                                               rw [pA, pB] at same
                                               obtain ⟨memoryEq, omrEq⟩ :=
                                                 Prod.mk.inj (StepResult.ok.inj same)
@@ -971,7 +945,7 @@ theorem prepareParsedIntegerALUExprCycle_congr
                                                           d3, d4, d5, d6, d7, d8,
                                                           optionMaskInputThenMemoryReads,
                                                           Set.mem_union]
-                                                        tauto)))
+                                                        simp [hw])))
                                                   rw [pA, pB] at same
                                                   obtain ⟨writesEq, producerEq⟩ :=
                                                     Prod.mk.inj (StepResult.ok.inj same)
@@ -1008,7 +982,6 @@ theorem prepareParsedIntegerALUExprCycle_congr
   | noforward => simp only [hop] at hA; simp at hA
   | l1bm op => simp only [hop] at hA; simp at hA
   | l2bm op => simp only [hop] at hA; simp at hA
-
 
 /-! ## 5. The four-cycle accumulation and the expression / list lift -/
 
@@ -1220,7 +1193,6 @@ theorem prepareParsedIntegerMatrixReadLineExpression_congr_plain
             · rw [← hA.2.1, ← hB.2.1, slotsEq']
             · rw [← hA.2.2, ← hB.2.2, writesEq]
 
-
 /-! ### The line-level read set -/
 
 /-- The words one plain row reads: the union of its four cycles' read sets. -/
@@ -1347,7 +1319,6 @@ theorem prepareParsedIntegerMatrixReadLineCycles_congr_plain
   exact ⟨(Prod.mk.inj same).1, (Prod.mk.inj (Prod.mk.inj same).2).1,
     (Prod.mk.inj (Prod.mk.inj same).2).2⟩
 
-
 /-! ## 6. `PEPreparedListCongruent` for the plain-ALU family -/
 
 /-- Plainness survives the integer-stage filter. -/
@@ -1356,7 +1327,7 @@ theorem plain_of_filter_stageInput (expressions : List ParsedExpr)
     ∀ expression ∈ expressions.filter parsedExprIsIntegerMatrixReadStageInput,
       parsedExprIsPlainIntegerALU expression = true := by
   intro expression member
-  exact List.all_eq_true.mp plain expression (List.mem_of_mem_filter member)
+  exact List.all_eq_true.mp plain expression ((List.mem_filter.mp member).1)
 
 /-- **`PEPreparedListCongruent` for the plain-ALU family**, from coverage of the
 preparation's lowered reads by the line's footprint.  The channel hypothesis
@@ -1368,92 +1339,64 @@ theorem pepreparedListCongruent_plain
     (expressions : List NormalizedExpr)
     (plain : (expressions.map NormalizedExpr.toParsed).all
       parsedExprIsPlainIntegerALU = true)
-    (covers : ∀ (s s' : State), ChanAgree plusTwoPE s s' →
-      preparedListReadSet ((s.peRegisters plusTwoPE)).maskRegisters
+    (covers : ∀ (s s' : State), ChanAgree firstPE s s' →
+      preparedListReadSet ((s.peRegisters firstPE)).maskRegisters
           ((expressions.map NormalizedExpr.toParsed).filter
             parsedExprIsIntegerMatrixReadStageInput)
-          (parsedPEHazardControl s plusTwoPE) ⊆
+          (parsedPEHazardControl s firstPE) ⊆
         footprint (.pe expressions) s ∪ footprint (.pe expressions) s') :
     PEPreparedListCongruent footprint expressions := by
   intro s s' w w' slots slots' bars bars' chan agree prep prep'
-  have maskEq : (s.peRegisters plusTwoPE).maskRegisters =
-      (s'.peRegisters plusTwoPE).maskRegisters := chanAgree_maskRegisters chan
-  have slotEq : stateForwardingSlots s plusTwoPE = stateForwardingSlots s' plusTwoPE :=
+  have maskEq : (s.peRegisters firstPE).maskRegisters =
+      (s'.peRegisters firstPE).maskRegisters := chanAgree_maskRegisters chan
+  have slotEq : stateForwardingSlots s firstPE = stateForwardingSlots s' firstPE :=
     chanAgree_forwardingSlots chan
   have storeEq :
-      s.matrixRegisters (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-          (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-          (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b =
-        s'.matrixRegisters (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-          (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-          (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b :=
+      s.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+          (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+          (ParsedIntegerContext.ofLinearIndex firstPE).l1b =
+        s'.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+          (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+          (ParsedIntegerContext.ofLinearIndex firstPE).l1b :=
     chanAgree_matrix chan
-  have contextEq : s.peContext plusTwoPE = s'.peContext plusTwoPE := chanAgree_context chan
+  have contextEq : s.peContext firstPE = s'.peContext firstPE := chanAgree_context chan
   have directiveEq : s.maskDirective = s'.maskDirective := chanAgree_maskDirective chan
   have clockEq : s.hazardClock = s'.hazardClock := chanAgree_clock chan
-  have controlEq : parsedPEHazardControl s plusTwoPE = parsedPEHazardControl s' plusTwoPE := by
+  have controlEq : parsedPEHazardControl s firstPE = parsedPEHazardControl s' firstPE := by
     simp only [parsedPEHazardControl]
     rw [contextEq, directiveEq, clockEq]
-  unfold welcomeIntegerPrep at prep prep'
+  unfold integerStagePrep at prep prep'
   rw [← controlEq, ← storeEq] at prep'
   have filteredPlain : ∀ expression ∈
       (expressions.map NormalizedExpr.toParsed).filter
         parsedExprIsIntegerMatrixReadStageInput,
       parsedExprIsPlainIntegerALU expression = true := by
     intro expression member
-    exact List.all_eq_true.mp plain expression (List.mem_of_mem_filter member)
+    exact List.all_eq_true.mp plain expression ((List.mem_filter.mp member).1)
   have coverage := covers s s' chan
   have agreement : FilesAgreeOn
-      (preparedListReadSet (s.peRegisters plusTwoPE).maskRegisters
+      (preparedListReadSet (s.peRegisters firstPE).maskRegisters
         ((expressions.map NormalizedExpr.toParsed).filter
           parsedExprIsIntegerMatrixReadStageInput)
-        (parsedPEHazardControl s plusTwoPE))
-      (s.peRegisters plusTwoPE) (s'.peRegisters plusTwoPE) :=
+        (parsedPEHazardControl s firstPE))
+      (s.peRegisters firstPE) (s'.peRegisters firstPE) :=
     agree.mono coverage
   have same := prepareParsedIntegerMatrixReadLineCycles_congr_plain
-    (s.peRegisters plusTwoPE) (s'.peRegisters plusTwoPE)
-    (stateForwardingSlots s plusTwoPE) (stateForwardingSlots s' plusTwoPE)
-    (s.matrixRegisters (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b)
+    (s.peRegisters firstPE) (s'.peRegisters firstPE)
+    (stateForwardingSlots s firstPE) (stateForwardingSlots s' firstPE)
+    (s.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+      (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+      (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
     ((expressions.map NormalizedExpr.toParsed).filter
       parsedExprIsIntegerMatrixReadStageInput)
-    (parsedPEHazardControl s plusTwoPE) false
-    (preparedListReadSet (s.peRegisters plusTwoPE).maskRegisters
+    (parsedPEHazardControl s firstPE) false
+    (preparedListReadSet (s.peRegisters firstPE).maskRegisters
       ((expressions.map NormalizedExpr.toParsed).filter
         parsedExprIsIntegerMatrixReadStageInput)
-      (parsedPEHazardControl s plusTwoPE))
+      (parsedPEHazardControl s firstPE))
     filteredPlain (fun w hw => hw) maskEq slotEq agreement
     w slots bars w' slots' bars' prep prep'
   exact same.1
-
-/-- **The concrete footprint-coverage residual.**  The hazard-event read
-footprint `plusTwoLineFootprint` of a plain `.pe` line covers every word the
-integer-stage preparation lowers to, at every state.  This is the reconciliation
-between the hazard-event lowering (`ParsedExpr.toTimedPEHazardEvents?`) and the
-nine-way executor lowering, and it is the only remaining premise needed to
-transfer `pepreparedListCongruent_plain` to the concrete footprint. -/
-def PlusTwoLineFootprintCoversPreparedReads : Prop :=
-  ∀ (expressions : List NormalizedExpr),
-    (expressions.map NormalizedExpr.toParsed).all parsedExprIsPlainIntegerALU = true →
-      ∀ state : State,
-        preparedListReadSet (state.peRegisters plusTwoPE).maskRegisters
-          ((expressions.map NormalizedExpr.toParsed).filter
-            parsedExprIsIntegerMatrixReadStageInput)
-          (parsedPEHazardControl state plusTwoPE) ⊆
-          plusTwoLineFootprint (.pe expressions) state
-
-/-- **`PEPreparedListCongruent` at the concrete footprint**, from the
-reconciliation residual. -/
-theorem pepreparedListCongruent_concrete_of_covers
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (expressions : List NormalizedExpr)
-    (plain : (expressions.map NormalizedExpr.toParsed).all
-      parsedExprIsPlainIntegerALU = true) :
-    PEPreparedListCongruent plusTwoLineFootprint expressions :=
-  pepreparedListCongruent_plain plusTwoLineFootprint expressions plain
-    (fun s s' _chan w hw =>
-      Or.inl (covers expressions plain s hw))
 
 /-- **The plain-ALU `.pe` line satisfies the channel contract** once the
 prepared list is a function of the channels plus the footprint. -/
@@ -1462,48 +1405,36 @@ theorem plain_pe_lineDeterminedAtChan_of_covers
     (expressions : List NormalizedExpr)
     (plain : (expressions.map NormalizedExpr.toParsed).all
       parsedExprIsPlainIntegerALU = true)
-    (covers : ∀ (s s' : State), ChanAgree plusTwoPE s s' →
-      preparedListReadSet ((s.peRegisters plusTwoPE)).maskRegisters
+    (covers : ∀ (s s' : State), ChanAgree firstPE s s' →
+      preparedListReadSet ((s.peRegisters firstPE)).maskRegisters
           ((expressions.map NormalizedExpr.toParsed).filter
             parsedExprIsIntegerMatrixReadStageInput)
-          (parsedPEHazardControl s plusTwoPE) ⊆
+          (parsedPEHazardControl s firstPE) ⊆
         footprint (.pe expressions) s ∪ footprint (.pe expressions) s')
-    (frame : PEChannelFrame plusTwoPE (.pe expressions)) :
-    LineDeterminedAtChan footprint plusTwoPE (.pe expressions) :=
+    (frame : PEChannelFrame firstPE (.pe expressions)) :
+    LineDeterminedAtChan footprint firstPE (.pe expressions) :=
   plain_pe_lineDeterminedAtChan_of_prepared footprint expressions plain
     (pepreparedListCongruent_plain footprint expressions plain covers) frame
 
-/-- The concrete-footprint form of the same reduction. -/
-theorem plain_pe_lineDeterminedAtChan_concrete_of_covers
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (expressions : List NormalizedExpr)
-    (plain : (expressions.map NormalizedExpr.toParsed).all
-      parsedExprIsPlainIntegerALU = true)
-    (frame : PEChannelFrame plusTwoPE (.pe expressions)) :
-    LineDeterminedAtChan plusTwoLineFootprint plusTwoPE (.pe expressions) :=
-  plain_pe_lineDeterminedAtChan_of_prepared plusTwoLineFootprint expressions plain
-    (pepreparedListCongruent_concrete_of_covers covers expressions plain) frame
-
-
 /-! ## 7. The channel frame: mask registers, forwarding and context -/
 
-theorem welcomeCommitStep_maskRegisters_congr (files files' : IntegerRegisterFiles)
+theorem parsedMaskedCommitStep_maskRegisters_congr (files files' : IntegerRegisterFiles)
     (write : PreparedParsedMaskedWrite)
     (h : files.maskRegisters = files'.maskRegisters) :
-    (welcomeCommitStep files write).maskRegisters =
-      (welcomeCommitStep files' write).maskRegisters := by
+    (parsedMaskedCommitStep files write).maskRegisters =
+      (parsedMaskedCommitStep files' write).maskRegisters := by
   obtain ⟨destination, maskUpdate, data, selection⟩ := write
   cases maskUpdate with
   | some update =>
       obtain ⟨entry, cycle, flags⟩ := update
-      simp [welcomeCommitStep, h]
+      simp [parsedMaskedCommitStep, h]
   | none =>
       cases destination with
-      | none => simpa [welcomeCommitStep] using h
+      | none => simpa [parsedMaskedCommitStep] using h
       | some access =>
           obtain ⟨bank, width, address⟩ := access
           cases bank <;>
-            simp [welcomeCommitStep, writeDirectAccessMasked, writeRegisterBankMasked, h]
+            simp [parsedMaskedCommitStep, writeDirectAccessMasked, writeRegisterBankMasked, h]
 
 theorem commitParsedMaskedWrites_maskRegisters_congr (files files' : IntegerRegisterFiles)
     (writes : List PreparedParsedMaskedWrite)
@@ -1514,7 +1445,7 @@ theorem commitParsedMaskedWrites_maskRegisters_congr (files files' : IntegerRegi
   | nil => simpa [commitParsedMaskedWrites] using h
   | cons write rest ih =>
       rw [commitParsedMaskedWrites_cons, commitParsedMaskedWrites_cons]
-      exact ih _ _ (welcomeCommitStep_maskRegisters_congr files files' write h)
+      exact ih _ _ (parsedMaskedCommitStep_maskRegisters_congr files files' write h)
 
 theorem parsedIntegerMatrixReadLineFourCycleStep_ok_of_prepared
     (files : IntegerRegisterFiles) (slots : ProofsLean.MNCore.Forwarding.Slots)
@@ -1529,7 +1460,6 @@ theorem parsedIntegerMatrixReadLineFourCycleStep_ok_of_prepared
       .ok (commitParsedMaskedWrites files writes, outSlots, bars) := by
   unfold parsedIntegerMatrixReadLineFourCycleStep
   rw [prepared]
-
 
 /-- For a plain row, the float-MAU producer filter is empty. -/
 theorem plain_floatMAUProducer_false (expression : ParsedExpr)
@@ -1570,7 +1500,7 @@ theorem executeIntegerProducerLineAtPECore_plain_fields
       (slots : ProofsLean.MNCore.Forwarding.Slots)
       (bars : List (Bool × BitVec 12))
       (forwarding : ProofsLean.MNCore.Forwarding.Slots),
-      welcomeIntegerPrep state pe expressions = .ok (writes, slots, bars) ∧
+      integerStagePrep state pe expressions = .ok (writes, slots, bars) ∧
       next.peRegisters pe = commitParsedMaskedWrites (state.peRegisters pe) writes ∧
       next.forwarding pe = forwarding ∧
       next.forwardingValid pe =
@@ -1622,7 +1552,7 @@ theorem executeIntegerProducerLineAtPECore_plain_fields
       · rename_i writes preparedSlots preparedBars prepared
         simp only [StepResult.ok.injEq, Prod.mk.injEq] at fourCycle
         obtain ⟨rfl, rfl, rfl⟩ := fourCycle
-        have h1 : welcomeIntegerPrep state pe expressions =
+        have h1 : integerStagePrep state pe expressions =
             .ok (writes, preparedSlots, preparedBars) := prepared
         have h2 : next.peRegisters pe =
             commitParsedMaskedWrites (state.peRegisters pe) writes := by
@@ -1666,7 +1596,6 @@ theorem executeIntegerProducerLineAtPECore_plain_fields
           exact forwardingEq
         exact ⟨writes, preparedSlots, preparedBars, forwarding, h1, h2, h3, h4, h5, h6⟩
 
-
 /-! ## 8. The channel frame repaired
 
 The executor writes the prepared write's *data* into the forwarding slots
@@ -1696,14 +1625,14 @@ theorem peChannelFrameOn_of_frame (footprint : InstructionLine → State → Set
 
 theorem nop_channelFrameOn (footprint : InstructionLine → State → Set WordRef)
     (count : {n : Nat // 0 < n}) (wait : Option (Fin 256)) :
-    PEChannelFrameOn footprint plusTwoPE (.nop count wait) :=
-  peChannelFrameOn_of_frame footprint plusTwoPE (.nop count wait)
+    PEChannelFrameOn footprint firstPE (.nop count wait) :=
+  peChannelFrameOn_of_frame footprint firstPE (.nop count wait)
     (nop_channelFrame count wait)
 
 theorem mv_channelFrameOn (footprint : InstructionLine → State → Set WordRef)
     (transfer : NormalizedMv) :
-    PEChannelFrameOn footprint plusTwoPE (.mv transfer) :=
-  peChannelFrameOn_of_frame footprint plusTwoPE (.mv transfer) (mv_channelFrame transfer)
+    PEChannelFrameOn footprint firstPE (.mv transfer) :=
+  peChannelFrameOn_of_frame footprint firstPE (.mv transfer) (mv_channelFrame transfer)
 
 /-- The walk leaves unvisited PEs' forwarding and validity untouched, together
 with their register files and contexts. -/
@@ -1733,7 +1662,6 @@ theorem executeIntegerProducerLineAtPEs_peFields_of_not_mem
           middle head pe headNe stepMiddle
         exact ⟨tail.1.trans headFrame.1, tail.2.1.trans headFrame.2.1,
           tail.2.2.1.trans headFrame.2.2.1, tail.2.2.2.trans headFrame.2.2.2⟩
-
 
 /-! ## 9. Plainness facts for the outer and stage filters -/
 
@@ -1815,7 +1743,6 @@ theorem updateIntegerLineForwardingValid_value
         else if unit = .l1ToPE then old unit cycle
         else forwardingValueValid (slots unit cycle) := rfl
 
-
 /-! ## 10. The forwarding channel after a plain line -/
 
 /-- The forwarding channel one plain line leaves at the observed PE: the `.alu`
@@ -1891,7 +1818,6 @@ theorem lineForwardingChannel_congr
       lineForwardingChannel oldL1' slots' hasALU' hasMatrixRead' := by
   rw [oldEq, slotsEq, aluEq, matrixEq]
 
-
 /-! ## 11. The strong prepared-list congruence (writes, slots and BAR updates) -/
 
 /-- Strong form of `PEPreparedListCongruent`: the whole triple of the integer
@@ -1902,11 +1828,11 @@ def PEPreparedListCongruentStrong (footprint : InstructionLine → State → Set
     (expressions : List NormalizedExpr) : Prop :=
   ∀ (s s' : State) (w w' : List PreparedParsedMaskedWrite)
       (slots slots' : Forwarding.Slots) (bars bars' : List (Bool × BitVec 12)),
-    ChanAgree plusTwoPE s s' →
+    ChanAgree firstPE s s' →
     FilesAgreeOn (footprint (.pe expressions) s ∪ footprint (.pe expressions) s')
-      (s.peRegisters plusTwoPE) (s'.peRegisters plusTwoPE) →
-    welcomeIntegerPrep s plusTwoPE (peWalkExpressions expressions) = .ok (w, slots, bars) →
-    welcomeIntegerPrep s' plusTwoPE (peWalkExpressions expressions) = .ok (w', slots', bars') →
+      (s.peRegisters firstPE) (s'.peRegisters firstPE) →
+    integerStagePrep s firstPE (peWalkExpressions expressions) = .ok (w, slots, bars) →
+    integerStagePrep s' firstPE (peWalkExpressions expressions) = .ok (w', slots', bars') →
     w = w' ∧ slots = slots' ∧ bars = bars'
 
 theorem pepreparedListCongruentStrong_plain
@@ -1914,54 +1840,54 @@ theorem pepreparedListCongruentStrong_plain
     (expressions : List NormalizedExpr)
     (plain : (expressions.map NormalizedExpr.toParsed).all
       parsedExprIsPlainIntegerALU = true)
-    (covers : ∀ (s s' : State), ChanAgree plusTwoPE s s' →
-      preparedListReadSet ((s.peRegisters plusTwoPE)).maskRegisters
+    (covers : ∀ (s s' : State), ChanAgree firstPE s s' →
+      preparedListReadSet ((s.peRegisters firstPE)).maskRegisters
           ((expressions.map NormalizedExpr.toParsed).filter
             parsedExprIsIntegerMatrixReadStageInput)
-          (parsedPEHazardControl s plusTwoPE) ⊆
+          (parsedPEHazardControl s firstPE) ⊆
         footprint (.pe expressions) s ∪ footprint (.pe expressions) s') :
     PEPreparedListCongruentStrong footprint expressions := by
   intro s s' w w' slots slots' bars bars' chan agree prep prep'
-  have maskEq : (s.peRegisters plusTwoPE).maskRegisters =
-      (s'.peRegisters plusTwoPE).maskRegisters := chanAgree_maskRegisters chan
-  have slotEq : stateForwardingSlots s plusTwoPE = stateForwardingSlots s' plusTwoPE :=
+  have maskEq : (s.peRegisters firstPE).maskRegisters =
+      (s'.peRegisters firstPE).maskRegisters := chanAgree_maskRegisters chan
+  have slotEq : stateForwardingSlots s firstPE = stateForwardingSlots s' firstPE :=
     chanAgree_forwardingSlots chan
   have storeEq := chanAgree_matrix chan
-  have contextEq : s.peContext plusTwoPE = s'.peContext plusTwoPE := chanAgree_context chan
+  have contextEq : s.peContext firstPE = s'.peContext firstPE := chanAgree_context chan
   have directiveEq : s.maskDirective = s'.maskDirective := chanAgree_maskDirective chan
   have clockEq : s.hazardClock = s'.hazardClock := chanAgree_clock chan
-  have controlEq : parsedPEHazardControl s plusTwoPE = parsedPEHazardControl s' plusTwoPE := by
+  have controlEq : parsedPEHazardControl s firstPE = parsedPEHazardControl s' firstPE := by
     simp only [parsedPEHazardControl]
     rw [contextEq, directiveEq, clockEq]
-  unfold welcomeIntegerPrep at prep prep'
+  unfold integerStagePrep at prep prep'
   rw [← controlEq, ← storeEq] at prep'
   have filteredPlain : ∀ expression ∈
       (expressions.map NormalizedExpr.toParsed).filter
         parsedExprIsIntegerMatrixReadStageInput,
       parsedExprIsPlainIntegerALU expression = true := by
     intro expression member
-    exact List.all_eq_true.mp plain expression (List.mem_of_mem_filter member)
+    exact List.all_eq_true.mp plain expression ((List.mem_filter.mp member).1)
   have coverage := covers s s' chan
   have agreement : FilesAgreeOn
-      (preparedListReadSet (s.peRegisters plusTwoPE).maskRegisters
+      (preparedListReadSet (s.peRegisters firstPE).maskRegisters
         ((expressions.map NormalizedExpr.toParsed).filter
           parsedExprIsIntegerMatrixReadStageInput)
-        (parsedPEHazardControl s plusTwoPE))
-      (s.peRegisters plusTwoPE) (s'.peRegisters plusTwoPE) :=
+        (parsedPEHazardControl s firstPE))
+      (s.peRegisters firstPE) (s'.peRegisters firstPE) :=
     agree.mono coverage
   exact prepareParsedIntegerMatrixReadLineCycles_congr_plain
-    (s.peRegisters plusTwoPE) (s'.peRegisters plusTwoPE)
-    (stateForwardingSlots s plusTwoPE) (stateForwardingSlots s' plusTwoPE)
-    (s.matrixRegisters (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b)
+    (s.peRegisters firstPE) (s'.peRegisters firstPE)
+    (stateForwardingSlots s firstPE) (stateForwardingSlots s' firstPE)
+    (s.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+      (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+      (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
     ((expressions.map NormalizedExpr.toParsed).filter
       parsedExprIsIntegerMatrixReadStageInput)
-    (parsedPEHazardControl s plusTwoPE) false
-    (preparedListReadSet (s.peRegisters plusTwoPE).maskRegisters
+    (parsedPEHazardControl s firstPE) false
+    (preparedListReadSet (s.peRegisters firstPE).maskRegisters
       ((expressions.map NormalizedExpr.toParsed).filter
         parsedExprIsIntegerMatrixReadStageInput)
-      (parsedPEHazardControl s plusTwoPE))
+      (parsedPEHazardControl s firstPE))
     filteredPlain (fun w hw => hw) maskEq slotEq agreement
     w slots bars w' slots' bars' prep prep'
 
@@ -1973,7 +1899,6 @@ theorem pepreparedListCongruent_of_strong
   intro s s' w w' slots slots' bars bars' chan agree prep prep'
   exact (strong s s' w w' slots slots' bars bars' chan agree prep prep').1
 
-
 /-! ## 12. The bank-aware channel frame for plain `.pe` lines -/
 
 theorem plain_pe_channelFrameOn_of_prepared
@@ -1982,13 +1907,13 @@ theorem plain_pe_channelFrameOn_of_prepared
     (plain : (expressions.map NormalizedExpr.toParsed).all
       parsedExprIsPlainIntegerALU = true)
     (prepared : PEPreparedListCongruentStrong footprint expressions)
-    (covers : ∀ (s s' : State), ChanAgree plusTwoPE s s' →
-      preparedListReadSet ((s.peRegisters plusTwoPE)).maskRegisters
+    (covers : ∀ (s s' : State), ChanAgree firstPE s s' →
+      preparedListReadSet ((s.peRegisters firstPE)).maskRegisters
           ((expressions.map NormalizedExpr.toParsed).filter
             parsedExprIsIntegerMatrixReadStageInput)
-          (parsedPEHazardControl s plusTwoPE) ⊆
+          (parsedPEHazardControl s firstPE) ⊆
         footprint (.pe expressions) s ∪ footprint (.pe expressions) s') :
-    PEChannelFrameOn footprint plusTwoPE (.pe expressions) := by
+    PEChannelFrameOn footprint firstPE (.pe expressions) := by
   intro s s' next next' chan agree step step'
   have executed := stepTo_pe expressions s next step
   have executed' := stepTo_pe expressions s' next' step'
@@ -2016,11 +1941,11 @@ theorem plain_pe_channelFrameOn_of_prepared
       parsedExprIsIntegerMatrixReadStageInput := by
     rw [stageMap]
     exact (plain_stageFilter_eq _ plain).symm
-  rw [plusTwoFinRange_split.1] at walkNamed walkNamed'
+  rw [finRange4096_split_firstPE.1] at walkNamed walkNamed'
   obtain ⟨middle, headStep⟩ :=
-    executeIntegerProducerLineAtPEs_head_ok stageList plusTwoPE _ s nextPEs walkNamed
+    executeIntegerProducerLineAtPEs_head_ok stageList firstPE _ s nextPEs walkNamed
   obtain ⟨middle', headStep'⟩ :=
-    executeIntegerProducerLineAtPEs_head_ok stageList plusTwoPE _ s' nextPEs' walkNamed'
+    executeIntegerProducerLineAtPEs_head_ok stageList firstPE _ s' nextPEs' walkNamed'
   have walkTail : executeIntegerProducerLineAtPEs stageList (List.map Fin.succ (List.finRange 4095))
       middle = .ok nextPEs := by
     simpa only [executeIntegerProducerLineAtPEs, headStep] using walkNamed
@@ -2029,28 +1954,28 @@ theorem plain_pe_channelFrameOn_of_prepared
     simpa only [executeIntegerProducerLineAtPEs, headStep'] using walkNamed'
   have plainStage : stageList.all parsedExprIsPlainIntegerALU = true := by
     rw [stageMap]; exact plain
-  have coreStep : executeIntegerProducerLineAtPECore stageList s plusTwoPE = .ok middle := by
+  have coreStep : executeIntegerProducerLineAtPECore stageList s firstPE = .ok middle := by
     unfold executeIntegerProducerLineAtPE at headStep
     split at headStep
     · simp at headStep
     · exact headStep
-  have coreStep' : executeIntegerProducerLineAtPECore stageList s' plusTwoPE = .ok middle' := by
+  have coreStep' : executeIntegerProducerLineAtPECore stageList s' firstPE = .ok middle' := by
     unfold executeIntegerProducerLineAtPE at headStep'
     split at headStep'
     · simp at headStep'
     · exact headStep'
   obtain ⟨w, slots, bars, forwarding, prepA, regsA, fwdA, validA, ctxA, updA⟩ :=
-    executeIntegerProducerLineAtPECore_plain_fields stageList s middle plusTwoPE
+    executeIntegerProducerLineAtPECore_plain_fields stageList s middle firstPE
       plainStage coreStep
   obtain ⟨w', slots', bars', forwarding', prepB, regsB, fwdB, validB, ctxB, updB⟩ :=
-    executeIntegerProducerLineAtPECore_plain_fields stageList s' middle' plusTwoPE
+    executeIntegerProducerLineAtPECore_plain_fields stageList s' middle' firstPE
       plainStage coreStep'
   rw [stageMap] at prepA prepB
-  have prepA' : welcomeIntegerPrep s plusTwoPE (peWalkExpressions expressions) =
+  have prepA' : integerStagePrep s firstPE (peWalkExpressions expressions) =
       .ok (w, slots, bars) := by
     rw [peWalkExpressions]
     exact prepA
-  have prepB' : welcomeIntegerPrep s' plusTwoPE (peWalkExpressions expressions) =
+  have prepB' : integerStagePrep s' firstPE (peWalkExpressions expressions) =
       .ok (w', slots', bars') := by
     rw [peWalkExpressions]
     exact prepB
@@ -2059,17 +1984,17 @@ theorem plain_pe_channelFrameOn_of_prepared
   -- field frames of the walk tail
   obtain ⟨regsTail, fwdTail, validTail, ctxTail⟩ :=
     executeIntegerProducerLineAtPEs_peFields_of_not_mem stageList
-      (List.map Fin.succ (List.finRange 4095)) middle nextPEs plusTwoPE
-      plusTwoFinRange_split.2 walkTail
+      (List.map Fin.succ (List.finRange 4095)) middle nextPEs firstPE
+      finRange4096_split_firstPE.2 walkTail
   obtain ⟨regsTail', fwdTail', validTail', ctxTail'⟩ :=
     executeIntegerProducerLineAtPEs_peFields_of_not_mem stageList
-      (List.map Fin.succ (List.finRange 4095)) middle' nextPEs' plusTwoPE
-      plusTwoFinRange_split.2 walkTail'
+      (List.map Fin.succ (List.finRange 4095)) middle' nextPEs' firstPE
+      finRange4096_split_firstPE.2 walkTail'
   have sameOtherA := executeIntegerProducerLineAtPEs_sameOther stageList
-    (plusTwoPE :: List.map Fin.succ (List.finRange 4095)) s nextPEs walkNamed
+    (firstPE :: List.map Fin.succ (List.finRange 4095)) s nextPEs walkNamed
   obtain ⟨_, _, _, _, _, _, _, _, _, _, hMatrixA, hDirectiveA, hClockA⟩ := sameOtherA
   have sameOtherB := executeIntegerProducerLineAtPEs_sameOther stageList
-    (plusTwoPE :: List.map Fin.succ (List.finRange 4095)) s' nextPEs' walkNamed'
+    (firstPE :: List.map Fin.succ (List.finRange 4095)) s' nextPEs' walkNamed'
   obtain ⟨_, _, _, _, _, _, _, _, _, _, hMatrixB, hDirectiveB, hClockB⟩ := sameOtherB
   -- the payload of the forwarding update
   have noForwardFalse : (stageList.any fun expression => match expression.op with
@@ -2086,8 +2011,8 @@ theorem plain_pe_channelFrameOn_of_prepared
       | .mau => .poison
       | .matrixRead => if stageList.any parsedExprIsMatrixReadProducer then
           slots .matrixRead cycle else .known (⟨0, 0⟩ : IntegerALU.Bus)
-      | .l1ToPE => stateForwardingSlots s plusTwoPE .l1ToPE cycle := by
-    have value := updateSupportedPELineForwarding_value (stateForwardingSlots s plusTwoPE)
+      | .l1ToPE => stateForwardingSlots s firstPE .l1ToPE cycle := by
+    have value := updateSupportedPELineForwarding_value (stateForwardingSlots s firstPE)
       slots (stageList.any parsedExprIsIntegerProducer)
       (stageList.any parsedExprIsMatrixReadProducer)
     rw [preparedFnEq, noForwardFalse] at updA
@@ -2107,8 +2032,8 @@ theorem plain_pe_channelFrameOn_of_prepared
       | .mau => .poison
       | .matrixRead => if stageList.any parsedExprIsMatrixReadProducer then
           slots' .matrixRead cycle else .known (⟨0, 0⟩ : IntegerALU.Bus)
-      | .l1ToPE => stateForwardingSlots s' plusTwoPE .l1ToPE cycle := by
-    have value := updateSupportedPELineForwarding_value (stateForwardingSlots s' plusTwoPE)
+      | .l1ToPE => stateForwardingSlots s' firstPE .l1ToPE cycle := by
+    have value := updateSupportedPELineForwarding_value (stateForwardingSlots s' firstPE)
       slots' (stageList.any parsedExprIsIntegerProducer)
       (stageList.any parsedExprIsMatrixReadProducer)
     rw [preparedFnEq', noForwardFalse] at updB
@@ -2118,93 +2043,72 @@ theorem plain_pe_channelFrameOn_of_prepared
     funext unit cycle
     cases unit <;> rfl
   -- the channel equalities at the observed PE of the walk result
-  have channelA : stateForwardingSlots nextPEs plusTwoPE =
-      lineForwardingChannel (fun cycle => stateForwardingSlots s plusTwoPE .l1ToPE cycle)
+  have channelA : stateForwardingSlots nextPEs firstPE =
+      lineForwardingChannel (fun cycle => stateForwardingSlots s firstPE .l1ToPE cycle)
         slots (stageList.any parsedExprIsIntegerProducer)
         (stageList.any parsedExprIsMatrixReadProducer) := by
-    show (fun unit cycle => if nextPEs.forwardingValid plusTwoPE unit cycle
-      then nextPEs.forwarding plusTwoPE unit cycle else .poison) = _
+    show (fun unit cycle => if nextPEs.forwardingValid firstPE unit cycle
+      then nextPEs.forwarding firstPE unit cycle else .poison) = _
     rw [fwdTail, validTail, fwdA, validA]
-    exact stateForwardingSlots_after_plain s plusTwoPE slots forwarding
+    exact stateForwardingSlots_after_plain s firstPE slots forwarding
       (stageList.any fun expression => match expression.op with | .noforward => true | _ => false)
       (stageList.any parsedExprIsIntegerProducer) (stageList.any parsedExprIsMatrixReadProducer)
       noForwardFalse forwardingValue
-  have channelB : stateForwardingSlots nextPEs' plusTwoPE =
-      lineForwardingChannel (fun cycle => stateForwardingSlots s' plusTwoPE .l1ToPE cycle)
+  have channelB : stateForwardingSlots nextPEs' firstPE =
+      lineForwardingChannel (fun cycle => stateForwardingSlots s' firstPE .l1ToPE cycle)
         slots' (stageList.any parsedExprIsIntegerProducer)
         (stageList.any parsedExprIsMatrixReadProducer) := by
-    show (fun unit cycle => if nextPEs'.forwardingValid plusTwoPE unit cycle
-      then nextPEs'.forwarding plusTwoPE unit cycle else .poison) = _
+    show (fun unit cycle => if nextPEs'.forwardingValid firstPE unit cycle
+      then nextPEs'.forwarding firstPE unit cycle else .poison) = _
     rw [fwdTail', validTail', fwdB, validB]
-    exact stateForwardingSlots_after_plain s' plusTwoPE slots' forwarding'
+    exact stateForwardingSlots_after_plain s' firstPE slots' forwarding'
       (stageList.any fun expression => match expression.op with | .noforward => true | _ => false)
       (stageList.any parsedExprIsIntegerProducer) (stageList.any parsedExprIsMatrixReadProducer)
       noForwardFalse forwardingValue'
-  have maskEq : (nextPEs.peRegisters plusTwoPE).maskRegisters =
-      (nextPEs'.peRegisters plusTwoPE).maskRegisters := by
+  have maskEq : (nextPEs.peRegisters firstPE).maskRegisters =
+      (nextPEs'.peRegisters firstPE).maskRegisters := by
     rw [regsTail, regsTail', regsA, regsB, writesEq]
     exact commitParsedMaskedWrites_maskRegisters_congr _ _ w' (chanAgree_maskRegisters chan)
-  have contextEq : nextPEs.peContext plusTwoPE = nextPEs'.peContext plusTwoPE := by
+  have contextEq : nextPEs.peContext firstPE = nextPEs'.peContext firstPE := by
     rw [ctxTail, ctxTail', ctxA, ctxB, barsEq, chanAgree_context chan]
   have matrixEq : nextPEs.matrixRegisters
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b =
+      (ParsedIntegerContext.ofLinearIndex firstPE).group
+      (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+      (ParsedIntegerContext.ofLinearIndex firstPE).l1b =
       nextPEs'.matrixRegisters
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-      (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b := by
+      (ParsedIntegerContext.ofLinearIndex firstPE).group
+      (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+      (ParsedIntegerContext.ofLinearIndex firstPE).l1b := by
     rw [← hMatrixA, chanAgree_matrix chan, hMatrixB]
   have directiveEq : nextPEs.maskDirective = nextPEs'.maskDirective := by
     rw [← hDirectiveA, chanAgree_maskDirective chan, hDirectiveB]
   have clockEq : nextPEs.hazardClock = nextPEs'.hazardClock := by
     rw [← hClockA, chanAgree_clock chan, hClockB]
-  have slotsEq' : stateForwardingSlots nextPEs plusTwoPE = stateForwardingSlots nextPEs' plusTwoPE := by
+  have slotsEq' : stateForwardingSlots nextPEs firstPE = stateForwardingSlots nextPEs' firstPE := by
     rw [channelA, channelB]
     exact lineForwardingChannel_congr _ _ _ _ _ _ _ _
       (congrFun (chanAgree_forwardingSlots chan) .l1ToPE) slotsEq rfl rfl
   -- assemble the channel tuple
-  show stateChannels plusTwoPE next = stateChannels plusTwoPE next'
+  show stateChannels firstPE next = stateChannels firstPE next'
   rw [nextEq, nextEq']
   simp only [stateChannels]
-  change (⟨stateForwardingSlots nextPEs plusTwoPE,
-      (nextPEs.peRegisters plusTwoPE).maskRegisters,
-      nextPEs.matrixRegisters (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-        (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-        (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b,
-      nextPEs.maskDirective, nextPEs.peContext plusTwoPE,
+  change (⟨stateForwardingSlots nextPEs firstPE,
+      (nextPEs.peRegisters firstPE).maskRegisters,
+      nextPEs.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+        (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+        (ParsedIntegerContext.ofLinearIndex firstPE).l1b,
+      nextPEs.maskDirective, nextPEs.peContext firstPE,
       nextPEs.hazardClock + InstructionLine.cost (.pe expressions)⟩ : NonBankChannels) =
-    ⟨stateForwardingSlots nextPEs' plusTwoPE,
-      (nextPEs'.peRegisters plusTwoPE).maskRegisters,
-      nextPEs'.matrixRegisters (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-        (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-        (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b,
-      nextPEs'.maskDirective, nextPEs'.peContext plusTwoPE,
+    ⟨stateForwardingSlots nextPEs' firstPE,
+      (nextPEs'.peRegisters firstPE).maskRegisters,
+      nextPEs'.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+        (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+        (ParsedIntegerContext.ofLinearIndex firstPE).l1b,
+      nextPEs'.maskDirective, nextPEs'.peContext firstPE,
       nextPEs'.hazardClock + InstructionLine.cost (.pe expressions)⟩
   rw [slotsEq', maskEq, matrixEq, directiveEq, contextEq, clockEq]
 
-
-/-! ## 13. The concrete residuals and the end-to-end theorem -/
-
-theorem pepreparedListCongruentStrong_concrete_of_covers
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (expressions : List NormalizedExpr)
-    (plain : (expressions.map NormalizedExpr.toParsed).all
-      parsedExprIsPlainIntegerALU = true) :
-    PEPreparedListCongruentStrong plusTwoLineFootprint expressions :=
-  pepreparedListCongruentStrong_plain plusTwoLineFootprint expressions plain
-    (fun s s' _chan w hw => Or.inl (covers expressions plain s hw))
-
-/-- **The bank-aware frame at the concrete footprint.** -/
-theorem plain_pe_channelFrameOn_concrete
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (expressions : List NormalizedExpr)
-    (plain : (expressions.map NormalizedExpr.toParsed).all
-      parsedExprIsPlainIntegerALU = true) :
-    PEChannelFrameOn plusTwoLineFootprint plusTwoPE (.pe expressions) :=
-  plain_pe_channelFrameOn_of_prepared plusTwoLineFootprint expressions plain
-    (pepreparedListCongruentStrong_concrete_of_covers covers expressions plain)
-    (fun s s' _chan w hw => Or.inl (covers expressions plain s hw))
+/-! ## 13. The plain-ALU `.pe` contract from the repaired frame -/
 
 /-- **The `.pe` reduction for plain-ALU lines at the bank-aware frame.**  This is
 `plain_pe_lineDeterminedAtChan_of_prepared` with the frame repaired: the frame
@@ -2217,8 +2121,8 @@ theorem plain_pe_lineDeterminedAtChan_of_preparedOn
     (plain : (expressions.map NormalizedExpr.toParsed).all
       parsedExprIsPlainIntegerALU = true)
     (prepared : PEPreparedListCongruent footprint expressions)
-    (frame : PEChannelFrameOn footprint plusTwoPE (.pe expressions)) :
-    LineDeterminedAtChan footprint plusTwoPE (.pe expressions) := by
+    (frame : PEChannelFrameOn footprint firstPE (.pe expressions)) :
+    LineDeterminedAtChan footprint firstPE (.pe expressions) := by
   intro s s' next next' agree chan step step'
   have executed := stepTo_pe expressions s next step
   have executed' := stepTo_pe expressions s' next' step'
@@ -2237,31 +2141,19 @@ theorem plain_pe_lineDeterminedAtChan_of_preparedOn
   obtain ⟨w, slots, bars, prep, commit⟩ :=
     executeIntegerProducerLineAtPEs_prepared (peWalkExpressions expressions)
       (List.finRange 4096) s nextPEs floatEmpty walk (List.nodup_finRange 4096)
-      plusTwoPE (by simp [plusTwoPE, welcomePE])
+      firstPE (by simp [firstPE, firstPE])
   obtain ⟨w', slots', bars', prep', commit'⟩ :=
     executeIntegerProducerLineAtPEs_prepared (peWalkExpressions expressions)
       (List.finRange 4096) s' nextPEs' floatEmpty walk' (List.nodup_finRange 4096)
-      plusTwoPE (by simp [plusTwoPE, welcomePE])
+      firstPE (by simp [firstPE, firstPE])
   have same : w = w' := prepared s s' w w' slots slots' bars bars' chan agree prep prep'
   refine ⟨w, ?_, ?_, frame s s' next next' chan agree step step'⟩
-  · show next.peRegisters plusTwoPE = commitParsedMaskedWrites (s.peRegisters plusTwoPE) w
+  · show next.peRegisters firstPE = commitParsedMaskedWrites (s.peRegisters firstPE) w
     rw [nextEq]
     exact commit
-  · show next'.peRegisters plusTwoPE = commitParsedMaskedWrites (s'.peRegisters plusTwoPE) w
+  · show next'.peRegisters firstPE = commitParsedMaskedWrites (s'.peRegisters firstPE) w
     rw [nextEq', same]
     exact commit'
-
-/-- **The plain-ALU `.pe` line satisfies the channel contract at the concrete
-footprint**, from the coverage residual alone. -/
-theorem plain_pe_lineDeterminedAtChan_concrete
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (expressions : List NormalizedExpr)
-    (plain : (expressions.map NormalizedExpr.toParsed).all
-      parsedExprIsPlainIntegerALU = true) :
-    LineDeterminedAtChan plusTwoLineFootprint plusTwoPE (.pe expressions) :=
-  plain_pe_lineDeterminedAtChan_of_preparedOn plusTwoLineFootprint expressions plain
-    (pepreparedListCongruent_concrete_of_covers covers expressions plain)
-    (plain_pe_channelFrameOn_concrete covers expressions plain)
 
 /-- The line classes discharged without further executor analysis: `nop`, `mv`,
 and plain-ALU `.pe` lines. -/
@@ -2272,41 +2164,6 @@ def DischargedLine (line : InstructionLine) : Prop :=
   (∃ expressions : List NormalizedExpr,
       line = .pe expressions ∧
         (expressions.map NormalizedExpr.toParsed).all parsedExprIsPlainIntegerALU = true)
-
-theorem lineDeterminedAtChan_of_discharged
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (line : InstructionLine) (discharged : DischargedLine line) :
-    LineDeterminedAtChan plusTwoLineFootprint plusTwoPE line := by
-  rcases discharged with ⟨count, wait, rfl⟩ | ⟨transfer, rfl⟩ | ⟨expressions, rfl, plain⟩
-  · exact nop_lineDeterminedAtChan plusTwoLineFootprint count wait
-  · exact mv_lineDeterminedAtChan plusTwoLineFootprint transfer
-  · exact plain_pe_lineDeterminedAtChan_concrete covers expressions plain
-
-/-- **The channel version of the old false `PlusTwoWriteDetermination`**, for
-programs whose lines are all in the discharged classes. -/
-theorem plusTwoWriteDeterminationChan_of_discharged
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (program : List InstructionLine)
-    (discharged : ∀ line ∈ program, DischargedLine line) :
-    ∀ line ∈ program, LineDeterminedAtChan plusTwoLineFootprint plusTwoPE line :=
-  fun line member => lineDeterminedAtChan_of_discharged covers line (discharged line member)
-
-/-- **End-to-end: a program that never reads input `j` is incorrect**, at the
-concrete footprint and the channel-aware contract, for programs built from the
-discharged line classes.  The only remaining premise is the footprint-coverage
-residual `PlusTwoLineFootprintCoversPreparedReads`. -/
-theorem plusTwo_not_correct_of_concrete_footprint_avoids_chan_of_discharged
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (program : List InstructionLine)
-    (discharged : ∀ line ∈ program, DischargedLine line)
-    (j : Fin 20)
-    (avoids : ∀ line ∈ program, ∀ s s' : State,
-      plusTwoInputWord j ∉ plusTwoLineFootprint line s ∧
-        plusTwoInputWord j ∉ plusTwoLineFootprint line s') :
-    ¬ ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program :=
-  plusTwo_not_correct_of_concrete_footprint_avoids_chan program
-    (plusTwoWriteDeterminationChan_of_discharged covers program discharged) j avoids
-
 
 /-! ## 14. The machine-checked obstruction to the unconditional frame -/
 
@@ -2330,56 +2187,5 @@ theorem updateParsedIntegerALUForwardingCycle_installs_data
   rw [updateParsedIntegerALUForwardingCycle_semantics]
   rfl
 
-/-! ## 15. The channel version of `PlusTwoWriteDetermination` -/
-
-/-- **The channel-aware replacement of the old false `PlusTwoWriteDetermination`:**
-every line commits the same PE-0 write list at two states that agree on its
-footprint *and* on the six non-bank channels, and the channels still agree
-afterwards. -/
-def PlusTwoWriteDeterminationChan : Prop :=
-  ∀ line, LineDeterminedAtChan plusTwoLineFootprint plusTwoPE line
-
-/-- The single-residual form of the program-level determination. -/
-theorem lineDeterminedAtChan_of_determinationChan
-    (determination : PlusTwoWriteDeterminationChan) (line : InstructionLine) :
-    LineDeterminedAtChan plusTwoLineFootprint plusTwoPE line :=
-  determination line
-
-/-- **The usable end-to-end form at the channel contract.**  If the channel
-version of write determination holds and a program never reads input `j`, the
-program is incorrect. -/
-theorem plusTwo_not_correct_of_determinationChan
-    (determination : PlusTwoWriteDeterminationChan)
-    (program : List InstructionLine) (j : Fin 20)
-    (avoids : ∀ line ∈ program, ∀ s s' : State,
-      plusTwoInputWord j ∉ plusTwoLineFootprint line s ∧
-        plusTwoInputWord j ∉ plusTwoLineFootprint line s') :
-    ¬ ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program :=
-  plusTwo_not_correct_of_concrete_footprint_avoids_chan program
-    (fun line _ => determination line) j avoids
-
-/-- **`PlusTwoWriteDeterminationChan` for programs in the discharged classes**,
-from the footprint-coverage residual. -/
-theorem plusTwoWriteDeterminationChan_of_all_discharged
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (all : ∀ line, DischargedLine line) :
-    PlusTwoWriteDeterminationChan :=
-  fun line => lineDeterminedAtChan_of_discharged covers line (all line)
-
-/-- **The headline reduction for programs in the discharged classes.**  Such a
-program is correct only if, for every input index `j`, some line's concrete
-hazard-event footprint contains the LM0 word of input `j` — at the channel-aware
-contract, from the coverage residual alone. -/
-theorem plusTwo_output_forces_footprint_meets_chan_of_discharged
-    (covers : PlusTwoLineFootprintCoversPreparedReads)
-    (program : List InstructionLine)
-    (discharged : ∀ line ∈ program, DischargedLine line)
-    (correct : ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program)
-    (j : Fin 20) :
-    ∃ line ∈ program, ∃ s s' : State,
-      plusTwoInputWord j ∈ plusTwoLineFootprint line s ∨
-        plusTwoInputWord j ∈ plusTwoLineFootprint line s' :=
-  plusTwo_output_forces_footprint_meets_chan plusTwoLineFootprint program
-    (plusTwoWriteDeterminationChan_of_discharged covers program discharged) correct j
 
 end ProofsLean.MNCore

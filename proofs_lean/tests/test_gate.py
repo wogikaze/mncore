@@ -24,10 +24,11 @@ class ProofGate(unittest.TestCase):
     def test_comments_and_strings_do_not_create_false_alarms(self):
         validate_source('/- sorry /- axiom -/ admit -/\n-- unsafe\ndef name := "sorry"', "good.lean")
 
-    def test_mathlib_imports_are_allowed_but_lookalikes_are_rejected(self):
-        validate_source("import Mathlib", "good.lean")
-        validate_source("import Mathlib.Data.Fintype.Card", "good.lean")
-        for module in ("Mathlibx.Foo", "Aesop", "Batteries.Data.List.Basic"):
+    def test_only_core_and_std_imports_are_allowed(self):
+        validate_source("import Std", "good.lean")
+        validate_source("import Std.Tactic.BVDecide", "good.lean")
+        for module in ("Mathlib", "Mathlib.Data.Fintype.Card", "Mathlibx.Foo", "Aesop",
+                       "Batteries.Data.List.Basic"):
             with self.subTest(module=module), self.assertRaises(ValueError):
                 validate_source(f"import {module}", "bad.lean")
 

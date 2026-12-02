@@ -1,6 +1,6 @@
+import ProofsLean.MathlibFragment
 import ProofsLean.BusLayout
 import ProofsLean.Issue
-import ProofsLean.PlusOne
 import ProofsLean.Masks
 import ProofsLean.MaskedPEMemory
 import ProofsLean.ControlNormalization
@@ -112,7 +112,6 @@ def replicateIntegerLane : (precision : IntegerALU.Precision) → Nat → Intege
       let longword := lane ++ lane ++ lane ++ lane
       ⟨longword, longword⟩
 
-
 def issueBankToRegisterBank : ProofsLean.MNCore.Issue.Bank → Option Bank
   | .lm0 => some .lm0
   | .lm1 => some .lm1
@@ -183,7 +182,6 @@ def ParsedOperand.toDirectMemoryAccessMode? (operand : ParsedOperand)
                 exact Nat.mod_lt _ (Bank.capacity_positive bank)⟩⟩
       | none, _ | _, none => none
   | _ => none
-
 
 def ParsedOperand.toDirectMemoryAccess? (operand : ParsedOperand)
     (pe cycle : Fin 4) (bar0 bar1 : BitVec 12) (tWord : BitVec 32) :
@@ -700,7 +698,7 @@ theorem mask_entry_32_is_pattern_not_entry_zero
     resolveParsedMaskFlags? (.entry false 32) registers cycle = some 0 := by
   have hs : 3 - cycle.val = 0 ∨ 3 - cycle.val = 1 ∨
       3 - cycle.val = 2 ∨ 3 - cycle.val = 3 := by omega
-  rcases hs with h | h | h | h <;> simp [resolveParsedMaskFlags?, h]
+  rcases hs with h | h | h | h <;> simp (config := { decide := true }) [resolveParsedMaskFlags?, h]
 
 theorem mask_entry_255_selects_all_cycles
     (registers : ProofsLean.MNCore.Masks.RegisterFile) (cycle : Fin 4) :
@@ -708,7 +706,7 @@ theorem mask_entry_255_selects_all_cycles
       some (BitVec.allOnes 4) := by
   have hs : 3 - cycle.val = 0 ∨ 3 - cycle.val = 1 ∨
       3 - cycle.val = 2 ∨ 3 - cycle.val = 3 := by omega
-  rcases hs with h | h | h | h <;> simp [resolveParsedMaskFlags?, h]
+  rcases hs with h | h | h | h <;> simp (config := { decide := true }) [resolveParsedMaskFlags?, h]
 
 theorem parsed_mask_selector_32_resolves_as_cycle_pattern
     (registers : ProofsLean.MNCore.Masks.RegisterFile) (cycle : Fin 4) :
@@ -1415,7 +1413,6 @@ example : (ParsedExpr.toDirectIntegerAccesses?
         (⟨.lm0, .long, ⟨0, by decide⟩⟩,
          ⟨.lm0, .long, ⟨0, by decide⟩⟩,
          ⟨.lm1, .long, ⟨0, by decide⟩⟩) := by decide
-
 
 def readRegisterBank (files : IntegerRegisterFiles) (bank : Bank) (width : Width)
     (address : Fin bank.capacity) : WordBus :=
@@ -2250,7 +2247,6 @@ theorem parsedDoubleMatrixWriteFourCycle_readback
       (accesses 0 0).sideY (accesses 0 0).row
       (fun writtenCycle pe => (buses writtenCycle pe).high) cycle sourcePE
 
-
 theorem parsedDoubleMatrixWriteCycle_readback
     (files : IntegerRegisterFiles) (slots : ProofsLean.MNCore.Forwarding.Slots)
     (groupContext : ParsedPEGroupContext) (expression : ParsedExpr)
@@ -3052,7 +3048,6 @@ theorem readDirectAccessMasked_after_write (files : IntegerRegisterFiles)
         rw [readWordsMasked_after_mask .t width files.t address data
           selection.flags selection.longLong index within]
         simp [readWords, within]
-
 
 def parsedOutputAfterFlush (selection : Option PEWordSelection)
     (output : IntegerALU.Bus) : IntegerALU.Bus :=
@@ -4217,7 +4212,6 @@ theorem prepareParsedMaskedWrite_never_unknown_of_reads
       | unknown => exact (readYKnown readY).elim
       | ok y => simp [readX, readY, evaluateParsedIntegerAlu, hasRequest]
 
-
 def prepareParsedMaskedWriteWithForwarding (files : IntegerRegisterFiles)
     (slots : ProofsLean.MNCore.Forwarding.Slots) (cycle : Fin 4)
     (accesses : ParsedMaskedIntegerAccesses) (reduced : Bool) :
@@ -5054,7 +5048,6 @@ def parsedIntegerBarExprAccessesInLine? (expression : ParsedExpr)
           | _, _ => none
       | _ => none
   | _ => none
-
 
 def prepareParsedMaskedLine (files : IntegerRegisterFiles)
     (expressions : List ParsedExpr) (control : ParsedMaskExecutionControl) :
@@ -7171,7 +7164,6 @@ theorem parsedIntegerMaskedRegisterStepWithForwarding_success
       .ok (commitParsedMaskedWrites files [write]) := by
   simp [parsedIntegerMaskedRegisterStepWithForwarding, prepared]
 
-
 theorem commitParsedMaskedWrites_single_memory (files : IntegerRegisterFiles)
     (destination : DirectMemoryAccess) (data : WordBus) (selection : PEWordSelection) :
     commitParsedMaskedWrites files
@@ -7231,7 +7223,6 @@ theorem parsedIntegerMaskedLineStep_prepares_then_commits
       | .ok writes => .ok (commitParsedMaskedWrites files writes)
       | .failure => .failure
       | .unknown => .unknown := rfl
-
 
 def parsedMaskedExpressionStep (control : ParsedMaskExecutionControl)
     (line : ParsedMaskedIssueLine) (files : IntegerRegisterFiles) :
@@ -7294,8 +7285,6 @@ def parsedMaskedIssueWordTotal? : List ParsedLine → Option Nat
       let lineWords ← ParsedLine.parsedMaskedIssueWords? line
       let restWords ← parsedMaskedIssueWordTotal? rest
       pure (lineWords + restWords)
-
-
 
 def runParsedMaskedSource (source : List ParsedMaskedSourceStatement)
     (control : ParsedMaskExecutionControl) (files : IntegerRegisterFiles) :
@@ -7730,145 +7719,8 @@ theorem parsedIntegerMaskStep_readback (files : IntegerRegisterFiles)
   · exact mask_read_after_selected_write files.maskRegisters entry cycle
       (integerFlagsVector output) selection
 
-theorem parsed_iinc_output_eq_incrementPair (files : IntegerRegisterFiles)
-    (address : Fin Bank.lm0.capacity) :
-    (parsedIntegerRegisterOutput files ⟨.lm0, .long, address⟩
-      ⟨.lm0, .long, address⟩ .word (.arith .inc false) false).value.high =
-      ProofsLean.MNCore.PlusOne.incrementPair
-        (files.lm0 address) (files.lm0 (advance .lm0 address 1)) := by
-  have hzero : advance .lm0 address 0 = address := by
-    apply Fin.ext
-    simp [advance, Nat.mod_eq_of_lt address.isLt]
-  have hread0 : readWords .lm0 .long files.lm0 address 0 = files.lm0 address := by
-    simp [readWords, count, Width.words, advance, Nat.mod_eq_of_lt address.isLt]
-  have hread1 : readWords .lm0 .long files.lm0 address 1 =
-      files.lm0 (advance .lm0 address 1) := by
-    simp [readWords, count, Width.words]
-  simp [parsedIntegerRegisterOutput, readDirectAccess, readRegisterBank,
-    ProofsLean.MNCore.PlusOne.incrementPair, pack, hread0, hread1,
-    IntegerALU.evaluateBus, IntegerALU.lane, IntegerALU.Precision.lanes,
-    IntegerALU.Precision.width, IntegerALU.evaluateLane, IntegerALU.arithmetic,
-    List.range, List.range.loop]
-
-def plusOneFiles (state : ProofsLean.MNCore.PlusOne.State) : IntegerRegisterFiles where
-  lm0 := ProofsLean.MNCore.PlusOne.sourceMemory state
-  lm1 := fun address =>
-    if h : address.val < 16 then state.lm1 ⟨address.val, h⟩ else 0
-  grf0 := fun _ => 0
-  grf1 := fun _ => 0
-  t := fun _ => 0
-  maskRegisters := fun _ _ => 0
-
-theorem plusOneFiles_lm0 (state : ProofsLean.MNCore.PlusOne.State) :
-    (plusOneFiles state).lm0 = ProofsLean.MNCore.PlusOne.sourceMemory state := rfl
-
-theorem plusOneFiles_lm1_word (state : ProofsLean.MNCore.PlusOne.State)
-    (address : Fin 16) :
-    (plusOneFiles state).lm1 ⟨address.val, Nat.lt_trans address.isLt (by decide)⟩ =
-      state.lm1 address := by
-  simp [plusOneFiles]
-
 def plusOneMemoryAddress (address : Fin 16) : Fin Bank.lm0.capacity :=
   ⟨address.val, by have h := address.isLt; change address.val < 4096; omega⟩
-
-theorem plusOne_cycleLow_eq_advance (line : ProofsLean.MNCore.PlusOne.Line)
-    (cycle : Fin 4) :
-    plusOneMemoryAddress (ProofsLean.MNCore.PlusOne.cycleLow line cycle) =
-      advance .lm0 (plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)) 1 := by
-  apply Fin.ext
-  simp [plusOneMemoryAddress, advance, Bank.capacity,
-    ProofsLean.MNCore.PlusOne.cycleHigh,
-    ProofsLean.MNCore.PlusOne.cycleLow]
-  have hl := line.isLt
-  have hc := cycle.isLt
-  omega
-
-theorem parsed_iinc_cycle_matches_plusOne
-    (state : ProofsLean.MNCore.PlusOne.State)
-    (line : ProofsLean.MNCore.PlusOne.Line) (cycle : Fin 4) :
-    (parsedIntegerRegisterOutput (plusOneFiles state)
-      ⟨.lm0, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩
-      ⟨.lm0, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩
-      .word (.arith .inc false) false).value.high =
-      ProofsLean.MNCore.PlusOne.cycleOutput state line cycle := by
-  have highBound : (ProofsLean.MNCore.PlusOne.cycleHigh line cycle).val < 16 := by
-    simp [ProofsLean.MNCore.PlusOne.cycleHigh]
-    have hl := line.isLt
-    have hc := cycle.isLt
-    omega
-  have highRead : ProofsLean.MNCore.PlusOne.sourceMemory state
-      (plusOneMemoryAddress (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)) =
-      state.lm0 (ProofsLean.MNCore.PlusOne.cycleHigh line cycle) := by
-    simp [ProofsLean.MNCore.PlusOne.sourceMemory,
-      plusOneMemoryAddress, highBound]
-  have lowRead : ProofsLean.MNCore.PlusOne.sourceMemory state
-      (advance .lm0 (plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)) 1) =
-      state.lm0 (ProofsLean.MNCore.PlusOne.cycleLow line cycle) := by
-    rw [← plusOne_cycleLow_eq_advance]
-    have lowBound : (ProofsLean.MNCore.PlusOne.cycleLow line cycle).val < 16 := by
-      simp [ProofsLean.MNCore.PlusOne.cycleLow]
-      have hl := line.isLt
-      have hc := cycle.isLt
-      omega
-    simp [ProofsLean.MNCore.PlusOne.sourceMemory,
-      plusOneMemoryAddress, lowBound]
-  calc
-    _ = ProofsLean.MNCore.PlusOne.incrementPair
-        ((plusOneFiles state).lm0 (plusOneMemoryAddress
-          (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)))
-        ((plusOneFiles state).lm0 (advance .lm0 (plusOneMemoryAddress
-          (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)) 1)) :=
-      parsed_iinc_output_eq_incrementPair (plusOneFiles state)
-        (plusOneMemoryAddress (ProofsLean.MNCore.PlusOne.cycleHigh line cycle))
-    _ = ProofsLean.MNCore.PlusOne.cycleOutput state line cycle := by
-      rw [plusOneFiles_lm0, highRead, lowRead]
-      calc
-        ProofsLean.MNCore.PlusOne.incrementPair
-            (state.lm0 (ProofsLean.MNCore.PlusOne.cycleHigh line cycle))
-            (state.lm0 (ProofsLean.MNCore.PlusOne.cycleLow line cycle)) =
-          ProofsLean.MNCore.PlusOne.busWord state
-              (ProofsLean.MNCore.PlusOne.cycleHigh line cycle) ++
-            ProofsLean.MNCore.PlusOne.busWord state
-              (ProofsLean.MNCore.PlusOne.cycleLow line cycle) :=
-          ProofsLean.MNCore.PlusOne.cycle_pair_bus state line cycle
-        _ = ProofsLean.MNCore.PlusOne.cycleOutput state line cycle := by
-          simpa [ProofsLean.MNCore.PlusOne.cycleOutput] using
-            (ProofsLean.MNCore.PlusOne.cycle_alu_output state line cycle).symm
-
-theorem parsed_iinc_cycle_high_word_matches_plusOne
-    (state : ProofsLean.MNCore.PlusOne.State)
-    (line : ProofsLean.MNCore.PlusOne.Line) (cycle : Fin 4) :
-    unpackALUBus (parsedIntegerRegisterOutput (plusOneFiles state)
-      ⟨.lm0, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩
-      ⟨.lm0, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩
-      .word (.arith .inc false) false).value 0 =
-      (ProofsLean.MNCore.PlusOne.step line state).lm1
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle) := by
-  rw [unpackALUBus, parsed_iinc_cycle_matches_plusOne]
-  exact (ProofsLean.MNCore.PlusOne.step_writes_cycle_output_high
-    line state cycle).symm
-
-theorem parsed_iinc_cycle_low_word_matches_plusOne
-    (state : ProofsLean.MNCore.PlusOne.State)
-    (line : ProofsLean.MNCore.PlusOne.Line) (cycle : Fin 4) :
-    unpackALUBus (parsedIntegerRegisterOutput (plusOneFiles state)
-      ⟨.lm0, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩
-      ⟨.lm0, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩
-      .word (.arith .inc false) false).value 1 =
-      (ProofsLean.MNCore.PlusOne.step line state).lm1
-        (ProofsLean.MNCore.PlusOne.cycleLow line cycle) := by
-  rw [unpackALUBus, parsed_iinc_cycle_matches_plusOne]
-  exact (ProofsLean.MNCore.PlusOne.step_writes_cycle_output_low
-    line state cycle).symm
-
 
 def plusOneParsedCycleLocations (base : Nat) (cycle : Fin 4) :
     Option (DirectMemoryAccess × DirectMemoryAccess × DirectMemoryAccess) :=
@@ -7897,7 +7749,6 @@ theorem plusOneSecondLine_fourCycleLowering :
         ⟨.lm0, .long, ⟨12, by decide⟩⟩, ⟨.lm1, .long, ⟨12, by decide⟩⟩),
        some (⟨.lm0, .long, ⟨14, by decide⟩⟩,
         ⟨.lm0, .long, ⟨14, by decide⟩⟩, ⟨.lm1, .long, ⟨14, by decide⟩⟩)] := by decide
-
 
 theorem parsedIntegerAccesses_exists_of_locations
     (lowered : Option ParsedIntegerAccesses)
@@ -7963,7 +7814,6 @@ theorem direct_access_write_readback (files : IntegerRegisterFiles)
   cases destination with
   | mk bank width address =>
     exact readRegisterBank_after_write files bank width address data index within
-
 
 theorem parsedIntegerRegisterStep_succeeds (files : IntegerRegisterFiles)
     (sourceX sourceY destination : DirectMemoryAccess) (op : ParsedOp)
@@ -8123,205 +7973,6 @@ theorem plusOneParsedAt_lowering_selects_iinc (base : Nat) (cycle : Fin 4)
     ParsedAluName.supportsIntegerAt, ParsedAluName.toIntegerOp,
     ParsedPrecision.laneWidth]
 
-theorem executeParsedIntegerExpr_plusOne_cycle_writeback
-    (state : ProofsLean.MNCore.PlusOne.State)
-    (line : ProofsLean.MNCore.PlusOne.Line) (cycle : Fin 4)
-    (expression : ParsedExpr) (accesses : ParsedIntegerAccesses)
-    (lowered : ParsedExpr.toDirectIntegerAccesses? expression 0 cycle 0 0 0 =
-      some accesses)
-    (locations : accesses.locations =
-      (⟨.lm0, .long, plusOneMemoryAddress
-          (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩,
-       ⟨.lm0, .long, plusOneMemoryAddress
-          (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩,
-       ⟨.lm1, .long, plusOneMemoryAddress
-          (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩))
-    (selected : accesses.op.integerRequest =
-      .ok (.integer .word (.arith .inc false)))
-    (index : Fin 4) (indexBound : index.val < 2) :
-    ∃ nextFiles,
-      executeParsedIntegerExpr? (plusOneFiles state) expression 0 cycle 0 0 0 =
-        some (.ok nextFiles) ∧
-      readDirectAccess nextFiles accesses.destination index =
-        (ProofsLean.MNCore.PlusOne.step line state).lm1
-          (if index.val = 0 then
-            ProofsLean.MNCore.PlusOne.cycleHigh line cycle
-          else ProofsLean.MNCore.PlusOne.cycleLow line cycle) := by
-  have parts : accesses.sourceX =
-      ⟨.lm0, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩ ∧
-      accesses.sourceY =
-      ⟨.lm0, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩ ∧
-      accesses.destination =
-      ⟨.lm1, .long, plusOneMemoryAddress
-        (ProofsLean.MNCore.PlusOne.cycleHigh line cycle)⟩ := by
-    simpa [ParsedIntegerAccesses.locations] using locations
-  rcases parts with ⟨sourceX, sourceY, destination⟩
-  have within : index.val < count accesses.destination.bank accesses.destination.width := by
-    rw [destination]
-    simp [count, ProofsLean.MNCore.PEMemory.Width.words]
-    exact indexBound
-  obtain ⟨precision, aluOp, nextFiles, selectedResult, executed, readback⟩ :=
-    executeParsedIntegerExpr_readback (plusOneFiles state) expression 0 cycle 0 0 0
-      accesses lowered index within
-  have params : precision = .word ∧ aluOp = .arith .inc false := by
-    rw [selected] at selectedResult
-    cases selectedResult
-    exact ⟨rfl, rfl⟩
-  rcases params with ⟨rfl, rfl⟩
-  refine ⟨nextFiles, executed, ?_⟩
-  rw [readback, sourceX, sourceY]
-  by_cases high : index.val = 0
-  · have indexZero : index = 0 := Fin.ext high
-    subst index
-    simp
-    simpa [unpackALUBus] using
-      parsed_iinc_cycle_high_word_matches_plusOne state line cycle
-  · have indexOne : index = 1 := Fin.ext (by omega)
-    subst index
-    simp
-    simpa [unpackALUBus] using
-      parsed_iinc_cycle_low_word_matches_plusOne state line cycle
-
-theorem executePlusOneParsedLine_cycle_writeback
-    (state : ProofsLean.MNCore.PlusOne.State)
-    (line : ProofsLean.MNCore.PlusOne.Line) (cycle : Fin 4)
-    (index : Fin 4) (indexBound : index.val < 2) :
-    ∃ accesses nextFiles,
-      ParsedExpr.toDirectIntegerAccesses?
-        (ProofsLean.MNCore.Issue.plusOneParsedAt (8 * line.val)) 0 cycle 0 0 0 =
-          some accesses ∧
-      executeParsedIntegerExpr? (plusOneFiles state)
-        (ProofsLean.MNCore.Issue.plusOneParsedAt (8 * line.val)) 0 cycle 0 0 0 =
-          some (.ok nextFiles) ∧
-      readDirectAccess nextFiles accesses.destination index =
-        (ProofsLean.MNCore.PlusOne.step line state).lm1
-          (if index.val = 0 then
-            ProofsLean.MNCore.PlusOne.cycleHigh line cycle
-          else ProofsLean.MNCore.PlusOne.cycleLow line cycle) := by
-  cases line using Fin.cases with
-  | zero =>
-      rcases plusOneFirstLine_cycle_lowers cycle with
-        ⟨accesses, lowered, locations⟩
-      have loweredAt : ParsedExpr.toDirectIntegerAccesses?
-          (ProofsLean.MNCore.Issue.plusOneParsedAt (8 * (0 : Fin 2).val))
-          0 cycle 0 0 0 = some accesses := by
-        simpa [ProofsLean.MNCore.Issue.plusOneParsed] using lowered
-      have locationsAt : accesses.locations =
-          (⟨.lm0, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (0 : Fin 2) cycle)⟩,
-           ⟨.lm0, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (0 : Fin 2) cycle)⟩,
-           ⟨.lm1, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (0 : Fin 2) cycle)⟩) := by
-        let raw : Fin Bank.lm0.capacity :=
-          ⟨2 * cycle.val, by have hc := cycle.isLt; change 2 * cycle.val < 4096; omega⟩
-        have rawEq : raw = plusOneMemoryAddress
-            (ProofsLean.MNCore.PlusOne.cycleHigh (0 : Fin 2) cycle) := by
-          apply Fin.ext
-          simp [raw, plusOneMemoryAddress, ProofsLean.MNCore.PlusOne.cycleHigh]
-        have sourceEq : (⟨.lm0, .long, raw⟩ : DirectMemoryAccess) =
-            ⟨.lm0, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (0 : Fin 2) cycle)⟩ := by
-          congr 1
-        have destEq : (⟨.lm1, .long, raw⟩ : DirectMemoryAccess) =
-            ⟨.lm1, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (0 : Fin 2) cycle)⟩ := by
-          congr 1
-        rw [locations]
-        exact Prod.ext sourceEq (Prod.ext sourceEq destEq)
-      have selected := plusOneParsedAt_lowering_selects_iinc 0 cycle accesses loweredAt
-      obtain ⟨nextFiles, executed, readback⟩ :=
-        executeParsedIntegerExpr_plusOne_cycle_writeback state (0 : Fin 2) cycle
-          (ProofsLean.MNCore.Issue.plusOneParsedAt 0) accesses loweredAt
-          locationsAt selected index indexBound
-      exact ⟨accesses, nextFiles, loweredAt, executed, readback⟩
-  | succ line =>
-      have lineEq : line = 0 := Fin.ext (by have h := line.isLt; omega)
-      subst line
-      rcases plusOneSecondLine_cycle_lowers cycle with
-        ⟨accesses, lowered, locations⟩
-      have loweredAt : ParsedExpr.toDirectIntegerAccesses?
-          (ProofsLean.MNCore.Issue.plusOneParsedAt (8 * (1 : Fin 2).val))
-          0 cycle 0 0 0 = some accesses := by
-        simpa [ProofsLean.MNCore.Issue.plusOneSecondParsed] using lowered
-      have locationsAt : accesses.locations =
-          (⟨.lm0, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (1 : Fin 2) cycle)⟩,
-           ⟨.lm0, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (1 : Fin 2) cycle)⟩,
-           ⟨.lm1, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (1 : Fin 2) cycle)⟩) := by
-        let raw : Fin Bank.lm0.capacity :=
-          ⟨8 + 2 * cycle.val, by have hc := cycle.isLt; change 8 + 2 * cycle.val < 4096; omega⟩
-        have rawEq : raw = plusOneMemoryAddress
-            (ProofsLean.MNCore.PlusOne.cycleHigh (1 : Fin 2) cycle) := by
-          apply Fin.ext
-          simp [raw, plusOneMemoryAddress, ProofsLean.MNCore.PlusOne.cycleHigh]
-        have sourceEq : (⟨.lm0, .long, raw⟩ : DirectMemoryAccess) =
-            ⟨.lm0, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (1 : Fin 2) cycle)⟩ := by
-          congr 1
-        have destEq : (⟨.lm1, .long, raw⟩ : DirectMemoryAccess) =
-            ⟨.lm1, .long, plusOneMemoryAddress
-              (ProofsLean.MNCore.PlusOne.cycleHigh (1 : Fin 2) cycle)⟩ := by
-          congr 1
-        rw [locations]
-        exact Prod.ext sourceEq (Prod.ext sourceEq destEq)
-      have selected := plusOneParsedAt_lowering_selects_iinc 8 cycle accesses loweredAt
-      obtain ⟨nextFiles, executed, readback⟩ :=
-        executeParsedIntegerExpr_plusOne_cycle_writeback state (1 : Fin 2) cycle
-          (ProofsLean.MNCore.Issue.plusOneParsedAt 8) accesses loweredAt
-          locationsAt selected index indexBound
-      exact ⟨accesses, nextFiles, loweredAt, executed, readback⟩
-
-theorem plusOneParsedAt_cycle_lowers
-    (line : ProofsLean.MNCore.PlusOne.Line) (cycle : Fin 4) :
-    ∃ accesses, ParsedExpr.toDirectIntegerAccesses?
-      (ProofsLean.MNCore.Issue.plusOneParsedAt (8 * line.val))
-      0 cycle 0 0 0 = some accesses ∧ accesses.destination.bank = .lm1 := by
-  cases line using Fin.cases with
-  | zero =>
-      obtain ⟨accesses, lowered, locations⟩ := plusOneFirstLine_cycle_lowers cycle
-      have destinationLM1 : accesses.destination.bank = .lm1 := by
-        have hbank := congrArg (fun locations => locations.2.2.bank) locations
-        simpa [ParsedIntegerAccesses.locations] using hbank
-      exact ⟨accesses,
-        by simpa [ProofsLean.MNCore.Issue.plusOneParsed] using lowered,
-        destinationLM1⟩
-  | succ line =>
-      have lineEq : line = 0 := Fin.ext (by have h := line.isLt; omega)
-      subst line
-      obtain ⟨accesses, lowered, locations⟩ := plusOneSecondLine_cycle_lowers cycle
-      have destinationLM1 : accesses.destination.bank = .lm1 := by
-        have hbank := congrArg (fun locations => locations.2.2.bank) locations
-        simpa [ParsedIntegerAccesses.locations] using hbank
-      exact ⟨accesses,
-        by simpa [ProofsLean.MNCore.Issue.plusOneSecondParsed] using lowered,
-        destinationLM1⟩
-
-theorem executePlusOneParsedLine_cycles_succeed
-    (files : IntegerRegisterFiles)
-    (line : ProofsLean.MNCore.PlusOne.Line) :
-    ∃ result, executeParsedIntegerExprCycles? files
-      (ProofsLean.MNCore.Issue.plusOneParsedAt (8 * line.val)) 0
-      (List.finRange 4) 0 0 0 = some result := by
-  apply executeParsedIntegerExprCycles_success
-  intro cycle _member
-  obtain ⟨accesses, lowered, _⟩ := plusOneParsedAt_cycle_lowers line cycle
-  exact ⟨accesses, lowered⟩
-
-theorem executePlusOneParsedLine_cycles_preserveLM0
-    (files : IntegerRegisterFiles)
-    (line : ProofsLean.MNCore.PlusOne.Line) :
-    ∃ result, executeParsedIntegerExprCycles? files
-      (ProofsLean.MNCore.Issue.plusOneParsedAt (8 * line.val)) 0
-      (List.finRange 4) 0 0 0 = some result ∧ result.lm0 = files.lm0 := by
-  apply executeParsedIntegerExprCycles_lm0_preserved
-  intro cycle _member
-  exact plusOneParsedAt_cycle_lowers line cycle
-
 def executePlusOneParsedAnswer? (files : IntegerRegisterFiles) :
     Option IntegerRegisterFiles :=
   match executeParsedIntegerExprCycles? files
@@ -8330,46 +7981,6 @@ def executePlusOneParsedAnswer? (files : IntegerRegisterFiles) :
       executeParsedIntegerExprCycles? firstLineFiles
         (ProofsLean.MNCore.Issue.plusOneParsedAt 8) 0 (List.finRange 4) 0 0 0
   | none => none
-
-theorem executePlusOneParsedAnswer_succeeds (files : IntegerRegisterFiles) :
-    ∃ result, executePlusOneParsedAnswer? files = some result := by
-  obtain ⟨firstLineFiles, firstLineExecutes⟩ :=
-    executePlusOneParsedLine_cycles_succeed files (0 : Fin 2)
-  obtain ⟨result, secondLineExecutes⟩ :=
-    executePlusOneParsedLine_cycles_succeed firstLineFiles (1 : Fin 2)
-  have firstLineExecutes' : executeParsedIntegerExprCycles? files
-      (ProofsLean.MNCore.Issue.plusOneParsedAt 0) 0
-      (List.finRange 4) 0 0 0 = some firstLineFiles := by
-    simpa using firstLineExecutes
-  have secondLineExecutes' : executeParsedIntegerExprCycles? firstLineFiles
-      (ProofsLean.MNCore.Issue.plusOneParsedAt 8) 0
-      (List.finRange 4) 0 0 0 = some result := by
-    simpa using secondLineExecutes
-  refine ⟨result, ?_⟩
-  unfold executePlusOneParsedAnswer?
-  rw [firstLineExecutes']
-  exact secondLineExecutes'
-
-theorem executePlusOneParsedAnswer_preservesLM0 (files : IntegerRegisterFiles) :
-    ∃ result, executePlusOneParsedAnswer? files = some result ∧
-      result.lm0 = files.lm0 := by
-  obtain ⟨firstLineFiles, firstLineExecutes, firstLineLM0⟩ :=
-    executePlusOneParsedLine_cycles_preserveLM0 files (0 : Fin 2)
-  obtain ⟨result, secondLineExecutes, resultLM0⟩ :=
-    executePlusOneParsedLine_cycles_preserveLM0 firstLineFiles (1 : Fin 2)
-  have firstLineExecutes' : executeParsedIntegerExprCycles? files
-      (ProofsLean.MNCore.Issue.plusOneParsedAt 0) 0
-      (List.finRange 4) 0 0 0 = some firstLineFiles := by
-    simpa using firstLineExecutes
-  have secondLineExecutes' : executeParsedIntegerExprCycles? firstLineFiles
-      (ProofsLean.MNCore.Issue.plusOneParsedAt 8) 0
-      (List.finRange 4) 0 0 0 = some result := by
-    simpa using secondLineExecutes
-  refine ⟨result, ?_, ?_⟩
-  · unfold executePlusOneParsedAnswer?
-    rw [firstLineExecutes']
-    exact secondLineExecutes'
-  · exact resultLM0.trans firstLineLM0
 
 theorem executeParsedIntegerMaskExpr_readback (files : IntegerRegisterFiles)
     (expression : ParsedExpr) (pe cycle : Fin 4) (bar0 bar1 : BitVec 12)
@@ -8407,6 +8018,5 @@ theorem executeParsedIntegerMaskExpr_readback (files : IntegerRegisterFiles)
     rfl
   · exact mask_read_after_selected_write files.maskRegisters accesses.destination cycle
       (integerFlagsVector output) accesses.selection
-
 
 end ProofsLean.MNCore.PEMemory

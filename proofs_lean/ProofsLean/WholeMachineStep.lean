@@ -4658,7 +4658,7 @@ def parsedL2Writes? (readState : State) (access : ParsedL2Access) :
               (l1read l2Index sourceL1b (sourceAddress + cycle * 16 + word))
     | _ => []
   let l2Writes := match access.op with
-    | .fromL1b selected => do
+    | .fromL1b selected =>
         if h : selected.val < 8 then
           let l1b : Fin 8 := ⟨selected.val, h⟩
           l2Indices.flatMap fun l2Index => cycles.flatMap fun cycle =>
@@ -5337,6 +5337,8 @@ theorem parsedBlockFloatMab_double_shares_exponent_across_pes :
       (fun pe => if pe.val == 0 then ⟨0x3ff0000000000000, 7⟩ else ⟨0, 0⟩) =
       (fun pe => if pe.val == 0 then ⟨0x3ff8000000000000, 0⟩
         else ⟨0x3ff0000000000000, 0⟩) := by
+  funext pe
+  revert pe
   decide
 
 structure ParsedBlockFloatAccesses where

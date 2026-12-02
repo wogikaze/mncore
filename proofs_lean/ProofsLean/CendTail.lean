@@ -559,7 +559,7 @@ theorem cendTail_of_residual
             [.pe [cendIbslExpr.normalize, cendFmaExpr.normalize],
              .pe [cendSbslExpr.normalize]] s1 = some result ∧
         cendOutputPair result = byteSwap64 input :=
-  cendTail_of_computation fun input s1 line1 => (residual input s1 line1).some
+  cendTail_of_computation fun input s1 line1 => Classical.choice (residual input s1 line1)
 
 /-- **`CendAnswerExecResidual` from part (a) and the tail computation.** -/
 theorem cendAnswerExecResidual_of_line1_and_tail

@@ -19,6 +19,9 @@ structure PartialMachine where
   lineCost : Line → Nat
   positiveCost : ∀ line, 0 < lineCost line
 
+/-- Program type for a machine whose instruction semantics are still partial. -/
+abbrev PartialMachine.Program (m : PartialMachine) := List m.Line
+
 def PartialMachine.Complete (m : PartialMachine) : Prop :=
   ∀ line state, m.step line state ≠ .unknown
 

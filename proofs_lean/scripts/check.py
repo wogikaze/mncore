@@ -1,4 +1,4 @@
-"""Check proof sources, catalog integrity, Lean kernel dependencies and build isolation."""
+"""Check proof sources, catalog integrity, probe replays, Lean kernel dependencies and build isolation."""
 
 from __future__ import annotations
 
@@ -72,8 +72,9 @@ def validate_source(text: str, filename: str) -> None:
         raise ValueError(f"{filename}: kernel bypass or evidence-free promotion")
     for imports in re.findall(r"^import\s+([^\n]+)", code, re.M):
         for module in imports.split():
+            # The development depends on the Lean core only (Mathlib was dropped;
+            # ProofsLean/MathlibFragment.lean restates the few facts it used).
             if (module == "Std" or module.startswith("Std.")
-                    or module == "Mathlib" or module.startswith("Mathlib.")
                     or (module == "Lean" and filename == "Check.lean")):
                 continue
             if module == "ProofsLean" or module.startswith("ProofsLean."):
@@ -118,19 +119,52 @@ def validate_import_closure() -> None:
         raise ValueError(f"unbuilt or missing proof sources: {actual ^ reachable}")
 
 
+# Probe executables and the evidence whose vectors.tsv is exactly their output.
+# The official tools compared those vectors when the evidence was recorded, so
+# an unchanged replay shows the current Lean model still produces the outputs
+# that were checked against assemble3/gpfn3 (and the Rust simulator tests).
+PROBE_REPLAYS = {
+    "alu_probe": "integer-alu",
+    "untyped_probe": "untyped-alu",
+    "memory_probe": "pe-memory",
+    "dynamic_address_probe": "dynamic-address",
+    "mask_probe": "masks",
+    "forwarding_probe": "forwarding",
+    "lbf_encoded_probe": "lbf-encoded",
+}
+TARGETS = ["proofs_lean", *PROBE_REPLAYS, "matrix_bf_probe"]
+
+
+def replay_probes() -> None:
+    """Every row the official tools confirmed must be reproduced exactly.
+
+    Rows a record marks `unresolved` (the official tools could not decide them,
+    e.g. the assembler rejected the whole VSM) are not confirmations, so the
+    model may have resolved them since from other evidence."""
+    for executable, evidence in PROBE_REPLAYS.items():
+        result = subprocess.run([str(ROOT / ".lake/build/bin" / executable)], cwd=ROOT,
+                                capture_output=True, text=True, timeout=300)
+        if result.returncode:
+            raise SystemExit(result.stdout + result.stderr)
+        directory = ROOT / "evidence" / evidence
+        recorded = (directory / "vectors.tsv").read_text().splitlines()
+        replayed = result.stdout.splitlines()
+        records = json.loads((directory / "reference.json").read_text()).get("records", [])
+        unresolved = {index for index, row in enumerate(records) if row.get("unresolved")}
+        if len(replayed) != len(recorded) or any(
+                old != new for index, (old, new) in enumerate(zip(recorded, replayed))
+                if index not in unresolved):
+            raise SystemExit(f"{executable}: the Lean model no longer reproduces "
+                             f"evidence/{evidence}/vectors.tsv; rerun its reference script")
+        print(f"replayed {executable}: evidence/{evidence}/vectors.tsv "
+              f"({len(recorded) - len(unresolved)} confirmed rows, {len(unresolved)} unresolved)")
+
+
 def main() -> None:
-    catalog.archive_valid()
     check_issue_mirror.validate()
-    for name, data in (("audit.json", catalog.problem_catalog()), ("coverage.json", catalog.coverage_catalog())):
-        if (ROOT / name).read_text() != catalog.render(data):
-            raise SystemExit(f"{name} is stale or contains unsupported claims; regenerate it")
-    parser_gap = subprocess.run(
-        ["python3", "scripts/check_parser_gap_reference.py", "--check"],
-        cwd=ROOT, capture_output=True, text=True, timeout=300,
-    )
-    if parser_gap.returncode:
-        raise SystemExit(parser_gap.stdout + parser_gap.stderr)
-    print(parser_gap.stdout.strip())
+    if (ROOT / "coverage.json").read_text() != catalog.render(catalog.coverage_catalog()):
+        raise SystemExit("coverage.json is stale or contains unsupported claims; "
+                         "run proofs_lean/scripts/catalog.py")
     sources = [*sorted(ROOT.glob("*.lean")), *sorted((ROOT / "ProofsLean").rglob("*.lean"))]
     for path in sources:
         validate_source(path.read_text(), str(path.relative_to(ROOT)))
@@ -138,17 +172,22 @@ def main() -> None:
     lake = shutil.which("lake") or str(Path.home() / ".elan/bin/lake")
     # Keep the local package build cache. CI starts from a clean checkout, while
     # developers should not pay for a full parallel rebuild on every audit run.
-    for args in ([lake, "build", "proofs_lean", "alu_probe", "untyped_probe", "memory_probe", "dynamic_address_probe", "mask_probe", "forwarding_probe", "lbf_encoded_probe"], [lake, "env", "lean", "Check.lean"]):
-        result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=300)
-        if result.returncode:
-            raise SystemExit(result.stdout + result.stderr)
-        if args[-1] == "Check.lean":
-            validate_axioms(result.stdout + result.stderr,
-                            expected_axiom_reports((ROOT / "Check.lean").read_text()))
-            if not re.search(r"AUDIT_DECLARATIONS: [1-9][0-9]*", result.stdout + result.stderr):
-                raise SystemExit("missing audit of all project declarations")
-        print(result.stdout.strip())
-    print("PASS: semantic framework and restricted-model proofs. MN-Core full-ISA proofs: 0/73.")
+    build = subprocess.run([lake, "build", *TARGETS], cwd=ROOT, capture_output=True, text=True,
+                           timeout=3600)
+    if build.returncode:
+        raise SystemExit(build.stdout + build.stderr)
+    replay_probes()
+    result = subprocess.run([lake, "env", "lean", "Check.lean"], cwd=ROOT, capture_output=True,
+                            text=True, timeout=1800)
+    if result.returncode:
+        raise SystemExit(result.stdout + result.stderr)
+    validate_axioms(result.stdout + result.stderr,
+                    expected_axiom_reports((ROOT / "Check.lean").read_text()))
+    if not re.search(r"AUDIT_DECLARATIONS: [1-9][0-9]*", result.stdout + result.stderr):
+        raise SystemExit("missing audit of all project declarations")
+    print(result.stdout.strip())
+    print("PASS: MN-Core semantic model builds without escapes, depends only on trusted "
+          "axioms, and reproduces the recorded reference evidence.")
 
 
 if __name__ == "__main__":

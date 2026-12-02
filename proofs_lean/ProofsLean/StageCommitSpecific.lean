@@ -1,9 +1,9 @@
-import ProofsLean.WelcomeStageCommit
+import ProofsLean.ExecutorFrames
 
 /-! # Line-level stage commits with the executor's own write list
 
 `executeIntegerProducerLineAtPECore_peRegisters_commit_float` (in
-`WelcomeStageCommit.lean`) is stated at an **arbitrary** `State`, but its write
+`ExecutorFrames.lean`) is stated at an **arbitrary** `State`, but its write
 list is existentially quantified:
 
 ```

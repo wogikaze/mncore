@@ -43,8 +43,3 @@ root = "LBFEncodedProbe"
 [[lean_exe]]
 name = "matrix_bf_probe"
 root = "MatrixBFProbe"
-
-[[require]]
-name = "mathlib"
-git = "https://github.com/leanprover-community/mathlib4"
-rev = "v4.35.0"

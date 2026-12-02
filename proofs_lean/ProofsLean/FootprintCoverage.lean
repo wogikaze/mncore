@@ -4,17 +4,14 @@ import ProofsLean.ChannelResiduals
 # Footprint coverage for plain integer-ALU rows
 
 `ProofsLean/ChannelResiduals.lean` reduces the plain-ALU `.pe` line contract to
-the single residual `PlusTwoLineFootprintCoversPreparedReads`: at every state,
-the words the executor's nine-way integer lowering reads (`preparedListReadSet`)
-must be contained in the hazard-event read footprint `plusTwoLineFootprint` of
-the line.
+one coverage statement: at every state, the words the executor's nine-way
+integer lowering reads (`preparedListReadSet`) must be contained in the
+hazard-event read footprint `lineReadFootprint` of the line.
 
 This module proves the per-operand and per-row reconciliation between the two
-lowerings, and records a machine-checked obstruction showing that the residual
-*as stated in `ChannelResiduals.lean` is false*, hence that
-`plusTwoWriteDeterminationChan_of_all_discharged` and
-`plusTwo_not_correct_of_concrete_footprint_avoids_chan_of_discharged` are
-currently vacuous.
+lowerings, and records a machine-checked obstruction showing that the coverage
+statement is false for plain rows in general (§6): `.zero` / `.immediate` rows
+read their own masked destination, which the hazard footprint never reports.
 
 ## 1. The reconciliation (proved)
 
@@ -37,9 +34,9 @@ currently vacuous.
   `ParsedOperand.toParsedIntegerInput?` or
   `ParsedOperand.toIntegerMaskSourceAccess?`, and both resolve a `.memory`
   source with the access recovered above.
-* `plusTwoLineFootprint_pe`, `mem_lineSourceAccesses_of_event`,
+* `lineReadFootprint_pe`, `mem_lineSourceAccesses_of_event`,
   `hazardAccesses_subset_lineSourceAccesses` transport these facts from one row
-  to the line-level `peLineSourceAccesses` / `plusTwoLineFootprint`.
+  to the line-level `peLineSourceAccesses` / `lineReadFootprint`.
 
 ## 2. The `.zero` / `.immediate` obstruction (proved)
 
@@ -100,18 +97,18 @@ def hazardAccesses (expression : ParsedExpr)
     fun event => if event.write then none else some event.access
 
 theorem peLineSourceAccesses_eq (expressions : List NormalizedExpr) (state : State) :
-    peLineSourceAccesses expressions plusTwoPE state =
+    peLineSourceAccesses expressions firstPE state =
       lineSourceAccesses (expressions.map NormalizedExpr.toParsed)
-        (parsedPEHazardControl state plusTwoPE) := by
+        (parsedPEHazardControl state firstPE) := by
   simp [peLineSourceAccesses, lineSourceAccesses, Function.comp_def]
 
 /-- The concrete footprint is the union of the access regions of these accesses. -/
-theorem plusTwoLineFootprint_pe (expressions : List NormalizedExpr) (state : State)
+theorem lineReadFootprint_pe (expressions : List NormalizedExpr) (state : State)
     {w : WordRef} :
-    w ∈ plusTwoLineFootprint (.pe expressions) state ↔
+    w ∈ lineReadFootprint (.pe expressions) state ↔
       ∃ access ∈ lineSourceAccesses (expressions.map NormalizedExpr.toParsed)
-        (parsedPEHazardControl state plusTwoPE), w ∈ accessRegion access := by
-  rw [plusTwoLineFootprint_mem, peLineSourceAccesses_eq]
+        (parsedPEHazardControl state firstPE), w ∈ accessRegion access := by
+  rw [lineReadFootprint_mem, peLineSourceAccesses_eq]
 
 /-- A non-write event of one row contributes its access to the line's list. -/
 theorem mem_lineSourceAccesses_of_event (expressions : List ParsedExpr)
@@ -132,7 +129,7 @@ theorem hazardAccesses_subset_lineSourceAccesses (expressions : List ParsedExpr)
     access ∈ lineSourceAccesses expressions control := by
   obtain ⟨event, hevent, haccess⟩ := List.mem_filterMap.mp h
   have hread : event.write = false := by
-    by_contra hw
+    refine Classical.byContradiction fun hw => ?_
     have htrue : event.write = true := by simpa using hw
     rw [htrue] at haccess
     simp at haccess
@@ -547,26 +544,26 @@ theorem zeroDestination_valid :
 theorem zeroDestination_resolves (state : State) (cycle : Fin 4) :
     ∃ access : DirectMemoryAccess,
       ParsedOperand.toDirectMemoryDestination? zeroDestination
-        (parsedPEHazardControl state plusTwoPE).context.pe cycle
-        (parsedPEHazardControl state plusTwoPE).context.bar0
-        (parsedPEHazardControl state plusTwoPE).context.bar1
-        (parsedPEHazardControl state plusTwoPE).context.tWord = some access := by
+        (parsedPEHazardControl state firstPE).context.pe cycle
+        (parsedPEHazardControl state firstPE).context.bar0
+        (parsedPEHazardControl state firstPE).context.bar1
+        (parsedPEHazardControl state firstPE).context.tWord = some access := by
   have h := ParsedOperand.toDirectMemoryDestination_isSome_of_valid
     ⟨.lm0, ⟨2, 0, 0, 0, 0, false, none⟩⟩ none
-    (parsedPEHazardControl state plusTwoPE).context.pe cycle
-    (parsedPEHazardControl state plusTwoPE).context.bar0
-    (parsedPEHazardControl state plusTwoPE).context.bar1
-    (parsedPEHazardControl state plusTwoPE).context.tWord
+    (parsedPEHazardControl state firstPE).context.pe cycle
+    (parsedPEHazardControl state firstPE).context.bar0
+    (parsedPEHazardControl state firstPE).context.bar1
+    (parsedPEHazardControl state firstPE).context.tWord
     zeroDestination_valid
   exact Option.isSome_iff_exists.mp (by simpa [zeroDestination] using h)
 
 /-- **The prepared read set of the `.zero` row is nonempty at every state**, with
-the very `preparedListReadSet` of `PlusTwoLineFootprintCoversPreparedReads`. -/
+the very `preparedListReadSet` of the coverage statement. -/
 theorem zeroRow_readSet_nonempty (state : State) :
-    ∃ w : WordRef, w ∈ preparedListReadSet (state.peRegisters plusTwoPE).maskRegisters
+    ∃ w : WordRef, w ∈ preparedListReadSet (state.peRegisters firstPE).maskRegisters
       ((([zeroRow].map NormalizedExpr.toParsed).filter
         parsedExprIsIntegerMatrixReadStageInput))
-      (parsedPEHazardControl state plusTwoPE) := by
+      (parsedPEHazardControl state firstPE) := by
   obtain ⟨access, haccess⟩ := zeroDestination_resolves state 0
   have hany : (([zeroRow].map NormalizedExpr.toParsed).filter
       parsedExprIsIntegerMatrixReadStageInput).any parsedExprHasSingleLineWriteMask = false := by
@@ -581,10 +578,10 @@ theorem zeroRow_readSet_nonempty (state : State) :
   obtain ⟨ws, hws⟩ := Option.isSome_iff_exists.mp
     (ParsedOperand.resolveMemoryWriteSelection_mem_isSome
       ⟨.lm0, ⟨2, 0, 0, 0, 0, false, none⟩⟩ access none
-      (state.peRegisters plusTwoPE).maskRegisters 0
-      (parsedPEHazardControl state plusTwoPE).directive false)
+      (state.peRegisters firstPE).maskRegisters 0
+      (parsedPEHazardControl state firstPE).directive false)
   obtain ⟨fs, hfs⟩ := resolveFlushSelection?_always_resolves none
-    (state.peRegisters plusTwoPE).maskRegisters 0
+    (state.peRegisters firstPE).maskRegisters 0
   simp only [zeroDestination] at haccess
   simp [ParsedExpr.toDirectMaskedConstantWrites?, ParsedExpr.toDirectMaskedConstantDestinations?,
     ParsedExpr.toDirectMaskedConstantDestination?,

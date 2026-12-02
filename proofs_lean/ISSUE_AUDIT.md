@@ -7,7 +7,7 @@ with `simulator/core/src/issue.rs` and its Lean mirror in
 it is narrower than, or does not model, the manual. Passing this audit is not
 proof that `assemble3` accepts every modeled line.
 
-| SDM condition | Current implementation | Status for exhaustive enumeration |
+| SDM condition | Current implementation | Status |
 | --- | --- | --- |
 | At most one expression in each issue group | Rust and Lean group uniqueness checks | Partial: `l2bmdars` has a special assembler exception with another L2BM group, but the checker assigns it the ordinary L2BM group and rejects that case. This omits potentially legal lines. |
 | `nop` may issue only with `wait` | `ParsedLine`/`InstructionLine` use a dedicated nop-with-optional-wait constructor; PE and MV rows are distinct constructors | Shape and local checker are connected for normalized `InstructionLine`; source parser correspondence and whole-program legality remain open. |
@@ -34,8 +34,8 @@ models both constraints; selected accepted and rejected combinations are
 recorded in `evidence/isa-bounds/reference.json`. This remains sampled
 assembler evidence rather than a proof of full parser correspondence.
 
-The current checker can reject the `l2bmdars` exception, which can omit legal
-candidates. Other memory-port and operand-form conditions may remain outside
+The current checker can reject the `l2bmdars` exception, which can reject legal
+lines. Other memory-port and operand-form conditions may remain outside
 the checked projection and admit lines the assembler rejects. The top-level
 nop restriction also needs to be connected to parsed source lines. These gaps
 must be resolved against the manual and `assemble3` before
@@ -57,22 +57,14 @@ This supports modeling nop-with-wait as a dedicated line constructor and MV
 as a separate line form, while parser-to-assembler correspondence remains to
 be proved.
 
-`InstructionLine.toParsed` connects normalized PE/nop/MV lines to the
-existing top-level issue checker. `InstructionLine.localIssueLegal` is
-equivalent to that check, and the subtype that also satisfies the bounded
-finite envelope has a finite carrier for every cost bound. This is only
-line-local legality; it does not include cross-line hazards or prove that all
-assembler-accepted source lines normalize into this subtype.
-
-`ProgramLegality.lean` now defines a normalized-line program predicate that
-combines local issue checks, the parsed block-hazard checker, and the PE
-hazard checker for every mask execution control state. Nop rows lower to
-their nop issue count for PE hazard timing; MV rows lower to one timing-only
-PE nop. Every line below a cost bound appearing in a program satisfying this
-predicate is covered by the `Fintype`-derived bounded envelope alphabet, so
-that projected set of lines is finite. This establishes a finite carrier for
-the modeled predicate only. Parser-to-projection correspondence, the full
-assembler legality predicate, and the `MNCore.machine` connection remain open.
+`InstructionLine.toParsed` (in `ProgramLegality.lean`) connects normalized
+PE/nop/MV lines to the existing top-level issue checker. The whole-machine step
+runs that check before executing a line, and a rejected line is a known step
+failure (`partialMachine_issue_failure`, `wholeMachine_pe_issue_failure`). This
+is line-local legality; cross-line hazards are separate step failures, and it is
+not proved that all assembler-accepted source lines normalize into
+`InstructionLine`. Parser-to-projection correspondence and the full assembler
+legality predicate remain open.
 
 SDM 3.6.1.15–3.6.1.18 assign the forward producers as follows: ALU→`$aluf`,
 MAU calculation→`$mauf`, L1BM-to-PE→`$lbf`, and matrix read→`$mreadf`.
@@ -98,10 +90,10 @@ other output forwarding registers are separated by their producer issue groups.
 ## Next formalization work
 
 1. Model the `l2bmdars` simultaneous-issue exception explicitly, or establish
-   from the challenge submission contract that it cannot occur in candidate source.
+   from the challenge submission contract that it cannot occur in submitted source.
 2. Compare remaining PE-operand reads and writes with `assemble3`, including
    full parser-to-projection evidence for forwarding operands and producer mappings.
 3. Connect top-level line parsing, nop/wait combinations, and PE expression
    checking; compare boundary combinations with `assemble3`.
-4. Prove parser-to-projection correspondence before using the predicate in
-   `MNCore.machine`.
+4. Prove parser-to-projection correspondence, so that the issue checker's
+   verdict on a normalized line is the assembler's verdict on its source.

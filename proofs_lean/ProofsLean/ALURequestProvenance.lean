@@ -1,5 +1,5 @@
 import ProofsLean.ParsedIntegerStep
-import ProofsLean.WelcomePlainShape
+import ProofsLean.ExecutorFrames
 
 /-! # Request provenance and destination projection for the plain integer-ALU cycle
 
@@ -48,9 +48,8 @@ destination list out of a successful run is available.
 
 The statements are independent of any machine, problem, input or state: the
 only hypotheses are an op-shape equation, one of the request lemmas, and the
-lowering successes.  A problem track supplies the last pieces for its concrete
-rows (typically by `simp` on the operand constructors), exactly as
-`ProofsLean/PlusTwoSuffixFrame.lean` does for the four `2.plus-two` suffix lines.
+lowering successes.  A concrete program supplies the last pieces for its rows
+(typically by `simp` on the operand constructors).
 
 No `sorry`, no `admit`, no `native_decide`, no new axioms, no existing module is
 edited.
@@ -690,7 +689,9 @@ theorem prepareParsedIntegerALUExprCycles_destination_triples
     writes.map (fun w => w.destination.map
         (fun d => (d.bank, d.width, d.address.val))) =
       [some (dest 0), some (dest 1), some (dest 2), some (dest 3)] := by
-  choose accesses loweredEq tripleEq using lowered
+  obtain ⟨accesses, spec⟩ := Classical.axiomOfChoice lowered
+  have loweredEq := fun cycle => (spec cycle).1
+  have tripleEq := fun cycle => (spec cycle).2
   have hcycle := prepareParsedIntegerALUExprCycles_destination_map files oldSlots
     initialOutputSlots expression control hasSingleLineMask noForward reduced name precision
     unsigned arg opShape accesses loweredEq writes slots h

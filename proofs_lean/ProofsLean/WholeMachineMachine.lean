@@ -219,13 +219,14 @@ theorem SameResources.refl (a : State) : SameResources a a := by
   simp [SameResources]
 
 theorem SameResources.symm {a b : State} (h : SameResources a b) : SameResources b a := by
-  unfold SameResources at *
-  aesop
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩ := h
+  exact ⟨h1.symm, h2.symm, h3.symm, h4.symm, h5.symm, h6.symm, h7.symm, h8.symm, h9.symm, h10.symm, h11.symm, h12.symm, h13.symm, h14.symm, h15.symm, h16.symm⟩
 
 theorem SameResources.trans {a b c : State} (hab : SameResources a b)
     (hbc : SameResources b c) : SameResources a c := by
-  unfold SameResources at *
-  aesop
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩ := hab
+  obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16⟩ := hbc
+  exact ⟨a1.trans b1, a2.trans b2, a3.trans b3, a4.trans b4, a5.trans b5, a6.trans b6, a7.trans b7, a8.trans b8, a9.trans b9, a10.trans b10, a11.trans b11, a12.trans b12, a13.trans b13, a14.trans b14, a15.trans b15, a16.trans b16⟩
 
 /-- A `nop` MV transfer advances the clock and changes nothing else. Stated on
 `State`, i.e. below the hazard-aware history layer, where the Phase 2 frame is

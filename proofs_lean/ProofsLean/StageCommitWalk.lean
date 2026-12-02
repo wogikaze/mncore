@@ -59,26 +59,26 @@ resulting PE 0 file is the commit of the integer stage's own preparation list at
 the initial state. -/
 theorem executeIntegerProducerLineAtPEs_zero_commit_list
     (expressions : List ParsedExpr) (rest : List PEId) (state next : State)
-    (absent : welcomePE ∉ rest)
+    (absent : firstPE ∉ rest)
     (floatEmpty : expressions.filter parsedExprIsSupportedFloatMAUProducer = [])
-    (executed : executeIntegerProducerLineAtPEs expressions (welcomePE :: rest) state = .ok next) :
+    (executed : executeIntegerProducerLineAtPEs expressions (firstPE :: rest) state = .ok next) :
     ∃ prepared : List PreparedParsedMaskedWrite × ProofsLean.MNCore.Forwarding.Slots ×
         List (Bool × BitVec 12),
-      prepareParsedIntegerMatrixReadLineCycles (state.peRegisters welcomePE)
-          (stateForwardingSlots state welcomePE)
-          (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex welcomePE).group
-            (ParsedIntegerContext.ofLinearIndex welcomePE).l2b
-            (ParsedIntegerContext.ofLinearIndex welcomePE).l1b)
+      prepareParsedIntegerMatrixReadLineCycles (state.peRegisters firstPE)
+          (stateForwardingSlots state firstPE)
+          (state.matrixRegisters (ParsedIntegerContext.ofLinearIndex firstPE).group
+            (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+            (ParsedIntegerContext.ofLinearIndex firstPE).l1b)
           (expressions.filter parsedExprIsIntegerMatrixReadStageInput)
           { directive := state.maskDirective
             context :=
-              { (ParsedIntegerContext.ofLinearIndex welcomePE) with
-                bar0 := (state.peContext welcomePE).bar0
-                bar1 := (state.peContext welcomePE).bar1
-                tWord := (state.peContext welcomePE).tWord }
+              { (ParsedIntegerContext.ofLinearIndex firstPE) with
+                bar0 := (state.peContext firstPE).bar0
+                bar1 := (state.peContext firstPE).bar1
+                tWord := (state.peContext firstPE).tWord }
             elapsedWords := state.hazardClock } false = .ok prepared ∧
-      next.peRegisters welcomePE =
-        commitParsedMaskedWrites (state.peRegisters welcomePE) prepared.1 := by
+      next.peRegisters firstPE =
+        commitParsedMaskedWrites (state.peRegisters firstPE) prepared.1 := by
   simp only [executeIntegerProducerLineAtPEs] at executed
   split at executed
   · simp at executed
@@ -86,14 +86,14 @@ theorem executeIntegerProducerLineAtPEs_zero_commit_list
   · rename_i middle stepMiddle
     obtain ⟨prepared, preparedEq, committed⟩ :=
       executeIntegerProducerLineAtPECore_peRegisters_commit_list_noforward expressions state
-        middle welcomePE floatEmpty (by
+        middle firstPE floatEmpty (by
           unfold executeIntegerProducerLineAtPE at stepMiddle
           split at stepMiddle
           · simp at stepMiddle
           · exact stepMiddle)
     refine ⟨prepared, preparedEq, ?_⟩
     rw [executeIntegerProducerLineAtPEs_peRegisters_of_not_mem expressions rest middle next
-      welcomePE absent executed]
+      firstPE absent executed]
     exact committed
 
 end ProofsLean.MNCore

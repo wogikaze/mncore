@@ -354,7 +354,7 @@ theorem cendAnswerCorrect_of_forwardResidual
       Nonempty (CendTailComputationForward input s1)) :
     ProofsLean.Correct cendSealedMachine cendSpec cendAnswer :=
   cendAnswerCorrect_of_forwardTail cendAnswerExecResidual_line1
-    (fun input s1 line1 => (residual input s1 line1).some)
+    (fun input s1 line1 => Classical.choice (residual input s1 line1))
 
 /-! ## 6. The exact residual
 

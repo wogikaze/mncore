@@ -2,14 +2,13 @@
   "schema_version": 1,
   "isa_exhaustiveness_proven": false,
   "full_semantics_implemented": false,
-  "compiler_syntax_source": "mncompile/machine.py",
-  "compiler_syntax_sha256": "306d729fbd4bf89c2eba10c6ba0b5f97039ea7c019ff660d055077cbf10a34b0",
+  "compiler_syntax_source": "proofs_lean/evidence/parser-gap-audit/answers.json",
   "inventory_scope": "Compiler-generated ALU/MAU spelling candidates plus separately scoped source-derived records; not an authoritative complete ISA or legality model.",
   "selected_parser_boundary_experiment": {
     "source": "proofs_lean/evidence/isa-bounds/reference.json",
-    "sha256": "abc7983324fb474eface69826c2154f687a6ed015ab6e51d2fba508e2a8007b7",
+    "sha256": "5432d815245839b839af76b91eb7f2bdcf2208ea1d41f10e73668922b31a9505",
     "generator": "proofs_lean/scripts/check_isa_parser_bounds.py",
-    "generator_sha256": "e441155f24529bc83b761bfceb0f392807bb5608abbb2b39a2501ac69da12293",
+    "generator_sha256": "3d993a0c2abad2fb363f0fb33d7ecc05df40d8fa67628e8686c660adc562795d",
     "probes": 3410,
     "accepted": 1651,
     "rejected": 1759,
@@ -60,125 +59,16 @@
     "scope": "Only listed probes. Acceptance/encoding evidence is not proof of complete ISA ranges or semantics.",
     "formal_isa_completeness_proof": false
   },
-  "checked_answer_encoding_experiment": {
-    "source": "proofs_lean/evidence/answer-encoding/reference.json",
-    "sha256": "9c365c68adc7eb349d5c51c0562939882454d0858603ad61deda6f24037894e3",
-    "generator": "proofs_lean/scripts/check_answer_encoding_reference.py",
-    "generator_sha256": "2c5c393af4e25d4dfdeefcec5498c547233036b7ffde344d8cd79bfb3afbea91",
-    "answers": 73,
-    "encoded_words": 1041,
-    "word_counts_by_kind": {
-      "j": 984,
-      "m": 57
-    },
-    "word_shapes": [
-      [
-        "j",
-        426
-      ],
-      [
-        "m",
-        82
-      ]
-    ],
-    "universal_encoding_claim": false,
-    "formal_isa_completeness_proof": false
-  },
-  "encoded_word_universe": {
-    "finite_source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-    "finite_source_sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-    "adapter_source": "proofs_lean/ProofsLean/ProgramLegality.lean",
-    "adapter_source_sha256": "a33375d260733f563abc43188f494ae4ef9e3af9c564efcc0fb8cb0ced7fb0fd",
-    "line_alphabet": "Sum (BitVec 426) (BitVec 82)",
-    "bounded_programs_finite": "ProofsLean.MNCore.Issue.encodedPrograms_lengthBounded_finite",
-    "short_program_enumeration_complete": "ProofsLean.MNCore.Issue.encodedUniverse_shortPrograms_complete",
-    "legal_lines_finite": "ProofsLean.MNCore.Issue.encodedUniverse_legalLinesCostBelow_finite",
-    "machine_complete": false,
-    "selected_candidate_universe": true,
-    "universal_source_to_encoding_correspondence": false,
-    "scope": "Selected bounded candidate universe: all bit patterns in fixed-width PE/MV words. It over-approximates accepted source output; source-to-word correspondence and step semantics remain open."
-  },
   "phase_2_resolution": {
     "legal_policy": "Successful source normalization defines the candidate domain; operational issue/hazard/disabled-unit errors are step failures.",
     "normalized_candidate_theorem": "ProofsLean.MNCore.normalizedExecutableLine_legal",
-    "candidate_universe": "ProofsLean.MNCore.Issue.encodedUniverseMachine",
-    "bounded_instruction_line_projection": "ProofsLean.MNCore.boundedIssueMachine",
-    "bounded_projection_used": false,
-    "finite_range_work": "frozen",
     "step_issue_failure": {
       "checker": "ProofsLean.MNCore.Issue.checkParsedTopLine",
       "failure_theorem": "ProofsLean.MNCore.partialMachine_issue_failure",
       "accepted_transition": "unknown pending integrated value semantics"
     },
-    "hazard_aware_transition": {
-      "source": "ProofsLean.MNCore.executeHazardAwareNormalizedLineCore",
-      "implemented": "PE and block hazard event extraction, violation-to-failure behavior, bounded event history, and deterministic completion of same-tag pending MV transfers before a wait line",
-      "stalled_issue_guard": "Both scheduled and deterministic hazard-aware runners reject new issues while a PE wait is stalled",
-      "stalled_issue_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_rejects_issue_while_stalled",
-      "pe_memory_address_modifiers": "Negated/extended/rounded value modifiers are erased only for hazard address resolution; bank, region, t-indirect/madpe fields, and destination write mask are retained",
-      "modifier_projection_theorem": "ProofsLean.MNCore.PEMemory.ParsedOperand.forHazardAddress_mem",
-      "malformed_address_mode_handling": "Unsupported direct PE-memory widths and t-indirect/madpe bank combinations fail before hazard lowering",
-      "validity_predicate": "ProofsLean.MNCore.PEMemory.ParsedOperand.directMemoryAddressModeValid",
-      "hazard_address_resolution": {
-        "theorem": "ProofsLean.MNCore.PEMemory.ParsedOperand.toHazardDirectAccess_isSome_of_valid",
-        "cycle_list_theorem": "ProofsLean.MNCore.PEMemory.ParsedOperand.parsedHazardCycles_resolve_of_valid",
-        "operand_event_theorem": "ProofsLean.MNCore.PEMemory.ParsedOperand.toTimedPEHazardEvents?_isSome_of_valid",
-        "expression_theorem": "ProofsLean.MNCore.PEMemory.ParsedExpr.toTimedPEHazardEvents?_isSome_of_valid",
-        "issue_line_theorem": "ProofsLean.MNCore.PEMemory.ParsedMaskedIssueLine.toTimedPEHazardEvents?_isSome_of_valid",
-        "whole_machine_per_pe_theorem": "ProofsLean.MNCore.parsedPEHazardEventsForPE?_isSome_of_valid",
-        "whole_machine_line_theorem": "ProofsLean.MNCore.parsedNormalizedLinePEHazardEvents?_isSome_of_valid",
-        "list_helper": "ProofsLean.MNCore.PEMemory.list_mapM_isSome_of_forall",
-        "scope": "A NormalizedLine that passes parsedNormalizedLinePEAddressModesValid has total PE hazard-event extraction across each operand, each expression, every PE, and all four cycles.",
-        "remaining": "Prove source parser/normalizer correspondence establishes the address-mode guard for every accepted source line; block-hazard extraction totality and hazard runtime conformance remain separate."
-      },
-      "disabled_forwarding": "Producer absence is represented as poison with validity=false and consumed forward operands fail; unresolved ALU/MAU/mread output remains unknown with validity=true; noforward preserves payload and validity state; L1-to-PE validity has its separate retained-state rule",
-      "disabled_forwarding_theorems": [
-        "ProofsLean.MNCore.disabledForwardingSlot_read_fails",
-        "ProofsLean.MNCore.unresolvedForwardingSlot_read_stays_unknown",
-        "ProofsLean.MNCore.noforward_preserves_forwarding_validity",
-        "ProofsLean.MNCore.PEMemory.parsed_noforward_suppresses_forwarding_updates",
-        "ProofsLean.MNCore.Forwarding.noforward_preserves",
-        "ProofsLean.MNCore.unknown_forwarding_value_keeps_slot_enabled",
-        "ProofsLean.MNCore.unresolved_forwarding_output_sets_enabled_validity"
-      ],
-      "l1_to_pe_absent_behavior": "Rust machine.rs retains prior LBF payload and error when the step has no L1-to-PE producer; Lean reference transition preserves the same per-cycle slot",
-      "l1_to_pe_absent_theorems": [
-        "ProofsLean.MNCore.Forwarding.advanceReference_absent_l1ToPE_preserves",
-        "ProofsLean.MNCore.updateSupportedPELineForwarding_absent_l1ToPE_preserves"
-      ],
-      "scope_limit": "Source-parser correspondence for PE address modes remains unproved; five forwarding experiment programs remain assembler-rejected and lack whole-program conformance evidence",
-      "reference_conformance": false,
-      "mask_directive_state_connection": {
-        "core_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLineCore_maskDirective",
-        "runner_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_maskDirective",
-        "condition": "No PE issue is already stalled for the public deterministic runner.",
-        "effect": "Only machine maskDirective changes; PE/block histories, stalled marker, and hazardClock are preserved."
-      },
-      "positive_nop_state_connection": {
-        "core_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLineCore_positive_nop",
-        "runner_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_positive_nop",
-        "scope": "Positive nop count with no wait.",
-        "effect": "Advances the hazard clock by issue cost, emits no hazard events, and prunes PE/block history against the four-word retention window."
-      },
-      "wait_nop_completion_connection": {
-        "core_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLineCore_completed_wait_nop",
-        "runner_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_completed_wait_nop",
-        "scheduled_program_theorem": "ProofsLean.MNCore.executeScheduledProgram_wait_nop_releases_after_completion",
-        "scope": "A positive nop with a valid wait tag, scheduled after an incomplete tag and then resumed after completion of the final operation with that tag.",
-        "effect": "The scheduled run enters the stalled state, completes the named MV, resumes the nop, advances hazardClock by its count, emits no hazard events, prunes PE/block history, and clears the stalled marker.",
-        "remaining": "General PE wait-line effects and Rust conformance remain open.",
-        "intermediate_completion_theorem": "ProofsLean.MNCore.executeScheduledEvent_incomplete_tag_completion_preserves_stall",
-        "two_completion_program_theorem": "ProofsLean.MNCore.executeScheduledProgram_wait_nop_releases_after_two_completions",
-        "two_completion_scope": "Two individually scheduled completions with the same tag; after the first, the tag remains incomplete and the PE stays stalled; after the second, the tag is complete and the nop resumes.",
-        "arbitrary_queue_drain_theorem": "ProofsLean.MNCore.completePendingMvTagAll_success_completes_tag",
-        "deterministic_runner_drain_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_drains_tag_then_wait_nop",
-        "drain_scope": "If the tag is initially incomplete and completePendingMvTagAll succeeds, the result marks the tag complete, contains no pending entry with that tag, and preserves all untagged or differently tagged entries in original order. The deterministic runner then executes the wait nop with the integrated clock/history transition, for any finite queue length within the fuel bound.",
-        "queue_clear_theorem": "ProofsLean.MNCore.completePendingMvTagAll_success_clears_tag_queue",
-        "unrelated_queue_preservation_theorem": "ProofsLean.MNCore.completePendingMvTagAll_success_preserves_other_pending"
-      }
-    },
     "remaining": [
-      "Prove PE/block hazard extraction total for every accepted source form and prove noforward/disabled-producer lifecycle against the reference executor for all forwarding units.",
+      "Implement PE/block hazard and disabled-forwarding failures in step.",
       "Prove universal source-parser/assembler correspondence into fixed-width encoded words.",
       "Connect encoded words to transition semantics and seal MNCore.machine."
     ]
@@ -194,13 +84,7 @@
       "ProofsLean.MNCore.ParsedExpr.destination_in_read_footprint",
       "ProofsLean.MNCore.ParsedExpr.destination_in_write_footprint",
       "ProofsLean.MNCore.InstructionLine.has_hazard_clock_write",
-      "ProofsLean.MNCore.commitOperandWrites_frame",
-      "ProofsLean.MNCore.NormalizedLine.footprint_eq_instructionLineFootprint",
-      "ProofsLean.MNCore.executeHazardAwareNormalizedLineCore_positive_nop",
-      "ProofsLean.MNCore.executeScheduledProgram_wait_nop_releases_after_completion",
-      "ProofsLean.MNCore.executeScheduledProgram_wait_nop_releases_after_two_completions",
-      "ProofsLean.MNCore.executeHazardAwareNormalizedLine_drains_tag_then_wait_nop",
-      "ProofsLean.MNCore.completePendingMvTagAll_success_clears_tag_queue"
+      "ProofsLean.MNCore.commitOperandWrites_frame"
     ],
     "initialization_policy": "unspecified_pending_judge_evidence",
     "connected_to_machine_step": false,
@@ -209,77 +93,11 @@
       "scope": "one PE, four integer-register cycles; MV, forwarding, and hazards remain unknown",
       "issue_failure_theorem": "ProofsLean.MNCore.PEMemory.executeParsedPEInstructionLine_issue_failure"
     },
-    "limitation": "Footprints are syntactic read/write candidates. Normalized executable lines align with InstructionLine footprints, and the mask-directive hazard-aware transition is connected exactly; general successful integrated instruction transitions still lack a footprint frame theorem.",
-    "hazard_aware_transition_cases": {
-      "mask_directive": {
-        "core_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLineCore_maskDirective",
-        "runner_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_maskDirective",
-        "footprint": "normalizedLineFootprint marks maskControl and omits hazardClock",
-        "proved_effect": "Updates only State.maskDirective within the machine; preserves PE history, block history, stalled-issue marker, and machine hazard clock. The public deterministic runner requires no pre-existing stalled PE issue."
-      },
-      "positive_nop_without_wait": {
-        "core_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLineCore_positive_nop",
-        "runner_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_positive_nop",
-        "scope": "All positive nop counts with no wait, using the integrated hazard-aware transition.",
-        "proved_effect": "Advances machine hazardClock by count, generates no PE/block events, preserves the stalled marker, and filters prior histories by whether each event remains within four issue words of the new clock. The public runner requires no current stall."
-      },
-      "completed_wait_nop": {
-        "core_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLineCore_completed_wait_nop",
-        "runner_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_completed_wait_nop",
-        "scheduled_program_theorem": "ProofsLean.MNCore.executeScheduledProgram_wait_nop_releases_after_completion",
-        "effect": "After the tag is complete, the positive wait nop advances the clock, emits no events, prunes old histories, and releases the stalled issue."
-      },
-      "completed_wait_nop_two_transfers": {
-        "intermediate_theorem": "ProofsLean.MNCore.executeScheduledEvent_incomplete_tag_completion_preserves_stall",
-        "scheduled_program_theorem": "ProofsLean.MNCore.executeScheduledProgram_wait_nop_releases_after_two_completions",
-        "effect": "A positive wait nop remains stalled through the first same-tag completion while the tag is incomplete; the second completion releases the nop, advances the clock by count, emits no hazard events, and prunes histories."
-      },
-      "wait_nop_arbitrary_tag_drain": {
-        "drain_theorem": "ProofsLean.MNCore.completePendingMvTagAll_success_completes_tag",
-        "runner_theorem": "ProofsLean.MNCore.executeHazardAwareNormalizedLine_drains_tag_then_wait_nop",
-        "scope": "When the tag starts incomplete, any successful finite completePendingMvTagAll run leaves no pending operation carrying that tag.",
-        "effect": "After such a successful drain, the deterministic runner executes the wait nop, advances clock, and prunes hazard histories.",
-        "queue_clear_theorem": "ProofsLean.MNCore.completePendingMvTagAll_success_clears_tag_queue"
-      }
-    }
-  },
-  "welcome_problem_specification": {
-    "problem_source": "problems/challenge/1.plus-one/problem.md",
-    "testcase_source": "problems/challenge/1.plus-one/testcase.vsm",
-    "formal_source": "proofs_lean/ProofsLean/PlusOne.lean",
-    "all_input_spec": "16 Int words, each in 0..50; output each word plus one.",
-    "all_input_correctness": "ProofsLean.MNCore.PlusOne.answer_correct",
-    "testcase_input": [
-      38,
-      28,
-      14,
-      42,
-      7,
-      20,
-      38,
-      18,
-      22,
-      10,
-      10,
-      23,
-      35,
-      39,
-      23,
-      2
-    ],
-    "testcase_only_correctness": "ProofsLean.MNCore.PlusOne.answer_correct_for_testcase",
-    "official_emulator_check": "scripts/check_welcome_reference.py; matched all 16 output words",
-    "official_emulator_check_scope": "checked-in testcase only; not a universal proof",
-    "observed_output_pe": "n0c0b0m0p0",
-    "sram_zero_initialization_source": "simulator/core/src/machine.rs",
-    "sram_zero_initialization_source_sha256": "cc62a4f9752f070b5d4e22887770f187f30c90763e15b746c245d9d7624c5378",
-    "sram_zero_initialization_evidence": "Words::get returns zero when the lazily allocated backing array is absent.",
-    "state_model_scope": "Single-PE two-iinc restricted model; not connected to the all-ISA machine state or instruction transition.",
-    "full_isa_optimality_proven": false
+    "limitation": "Footprints are syntactic read/write candidates. The generic store frame lemma is not yet a frame theorem for an integrated instruction transition."
   },
   "opcode_destination_arity_experiment": {
     "source": "proofs_lean/evidence/opcode-arity/reference.json",
-    "sha256": "aa30ebce33877e5deed2392d3234266b504810a73ef4a31eebd2043c7c02fb87",
+    "sha256": "46212abec4e5b8ec566c1d0d7d0c8cf8fc66a9516ab2f0cd56d60036545945fb",
     "generator": "proofs_lean/scripts/check_opcode_arity_reference.py",
     "generator_sha256": "5cd45f0b5b98176c6bdc3ac6c002aff0433743dfbe505186e9b2b3f658b34313",
     "candidates": 184,
@@ -295,9 +113,9 @@
   },
   "answer_parser_gap_audit": {
     "source": "proofs_lean/evidence/parser-gap-audit/answers.json",
-    "sha256": "a8a06a4b8e3b47d2bdb2573b0c01996c5457b7f1f1025c0cd7f95628e029e4aa",
+    "sha256": "0ff8616aa52713f2864e28c0dceaae7cba9e60b525b6431931ece83b5648c989",
     "generator": "proofs_lean/scripts/check_parser_gap_reference.py",
-    "generator_sha256": "d14765290c430d7337e463564c0c30828d25f848691b314fda107d50b4097331",
+    "generator_sha256": "9d05c48babaf1dcd8cc0ebd453568421a8d3c8ed1a47144991288f84b5c6547e",
     "answers": 73,
     "syntax_candidates": 184,
     "parsed_syntax_candidates": 184,
@@ -319,21 +137,21 @@
       "mau:src3:dst5": 15,
       "zero:src0:dst8": 1
     },
-    "answer_expression_count": 1539,
+    "answer_expression_count": 1525,
     "answer_max_source_count": 3,
     "answer_destination_lists_nodup": true,
     "answer_parser_source_arity": {
-      "alu:src1": 188,
-      "alu:src2": 181,
-      "imm:src0": 80,
-      "l1:src1": 416,
+      "alu:src1": 185,
+      "alu:src2": 179,
+      "imm:src0": 78,
+      "l1:src1": 412,
       "l2:src0": 4,
       "l2:src1": 181,
       "mat_read:src1": 49,
       "mat_write:src1": 127,
       "mau:src1": 59,
       "mau:src2": 168,
-      "mau:src3": 81,
+      "mau:src3": 78,
       "noforward:src0": 1,
       "zero:src0": 4
     },
@@ -344,7 +162,7 @@
   },
   "raw_candidate_assembler_experiment": {
     "source": "proofs_lean/evidence/raw-candidate-assembler/reference.json",
-    "sha256": "83975e4168498120eb82c340bc541db9459f9053cf33c9e89d7bd4d34af08c4e",
+    "sha256": "307813cb004337fbd6e3f4ecfa56ec70d37bdb76e501caa5683c0cf151777c88",
     "generator": "proofs_lean/scripts/check_raw_candidate_assembler_reference.py",
     "generator_sha256": "3fc72a075e97ef4c444fcfd2ddda067e6743f06cd48ff960e2e0260dfb623039",
     "probes": 1470,
@@ -359,7 +177,7 @@
   },
   "parallel_issue_boundary_experiment": {
     "source": "proofs_lean/evidence/isa-bounds/reference.json",
-    "sha256": "abc7983324fb474eface69826c2154f687a6ed015ab6e51d2fba508e2a8007b7",
+    "sha256": "5432d815245839b839af76b91eb7f2bdcf2208ea1d41f10e73668922b31a9505",
     "manual_sections": [
       "SDM 3.6.1.7",
       "SDM 3.6.1.9",
@@ -561,286 +379,6 @@
     ],
     "limitations": "These probes cover mask agreement, OMR, LBF and BAR writes, duplicate PE-memory destinations, and `$nowrite` exclusivity; they do not establish complete parser, assembler, or hazard legality correspondence."
   },
-  "fintype_bounded_enumeration": {
-    "source": "proofs_lean/ProofsLean/Enumeration.lean",
-    "sha256": "f84b3a2077818016d8cf68230ab4e94141d744eb30ddc3f727793a663d3b758c",
-    "finite_candidate_set": "programsUpToFinset",
-    "bound_specific_certificate": "ProofsLean.finiteAlphabetCertificate",
-    "fintype_specialization": "programsUpToFintype",
-    "certificate": "ProofsLean.fintypeCertificate",
-    "proved": [
-      "ProofsLean.programsUpToFinset_complete",
-      "ProofsLean.programsUpToFintype_complete",
-      "ProofsLean.shortProgramsFinset_complete",
-      "ProofsLean.finiteAlphabetCertificate",
-      "ProofsLean.shortProgramsFintype_complete"
-    ],
-    "limitation": "The generic finite-subtype theorem remains available, but the InstructionLine operand-envelope route is frozen and excluded from candidate enumeration under the broad legality policy."
-  },
-  "normalized_line_bounded_issue_projection": {
-    "source": "proofs_lean/ProofsLean/ProgramLegality.lean",
-    "sha256": "a33375d260733f563abc43188f494ae4ef9e3af9c564efcc0fb8cb0ced7fb0fd",
-    "line_type": "ProofsLean.MNCore.Issue.InstructionLine",
-    "fintype": "ProofsLean.MNCore.boundedIssueMachine_legalLineFintype",
-    "alphabet_coverage": "ProofsLean.MNCore.boundedIssueMachine_legalLineAlphabet_covers",
-    "enumeration_complete": "ProofsLean.MNCore.boundedIssueMachine_exactAlphabet_shortPrograms_complete",
-    "used_for_candidate_enumeration": false,
-    "scope": "For each score bound, the exact set of lines occurring under the legacy local-issue, payload-envelope, and static-hazard predicate is finite. This is retained as a frozen projection theorem only.",
-    "limitation": "This predicate is not machine legality: issue conflicts, hazards, and disabled-unit errors are intended to become step failures. The projection is excluded from candidate enumeration because its envelope restriction is not justified by normalization success alone."
-  },
-  "finite_carrier_proofs": [
-    {
-      "source": "proofs_lean/ProofsLean/FiniteRegion.lean",
-      "sha256": "a34840fe3adfb30cc37b5e773fae2e9f03f07ae89d6562100852686a44d4f890",
-      "theorem": "ProofsLean.MNCore.Issue.Region.inFiniteEnvelope_finite",
-      "scope": "Finite subtype for the PE region envelope documented by assemble3 boundary probes: width in {1, 2, 4}, four addresses < 4096, and madpe < 4.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: region_address_cycle0_max through region_address_cycle3_overflow, madpe_3/madpe_4, and LM0/LM1/GRF capacity findings.",
-      "missing": "A universal assembler soundness theorem from parsed legal operands to this envelope, bank-specific alignment, all other operand fields, bounded line lists, and machine-level coverage."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.listLengthLE_finite",
-      "scope": "For any finite element type and any fixed bound, the subtype of lists with length at most that bound is finite.",
-      "evidence": "Lean encodes each bounded list as either nil or a head paired with a shorter bounded tail; no external parser evidence is needed for this generic theorem.",
-      "missing": "Per-opcode source/destination arity bounds and their parser correspondence are still needed before applying this lemma to all PE expressions."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.InstructionLine.inFiniteEnvelope_finite",
-      "scope": "Finite carrier for PE rows of at most ten normalized expressions, nop rows with count below the given bound and bounded wait tags, and normalized MV transfers whose size is below 32768.",
-      "evidence": "Composes the proved finite carriers for normalized expressions, bounded expression lists, optional wait tags, and MV sizes. The assemble3 boundary probes accept size 32704 and reject 32768 for every documented MV grammar; they do not establish exact interior-size legality.",
-      "missing": "No proof yet shows that every legal fixed-cost line satisfies these expression payload envelopes, that the nop bound follows from cost, or that all legal line forms embed in this subtype. The MV size envelope is an observed upper bound, not exact legality for each size below 32768."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteInstructionLines.lean",
-      "sha256": "1e7e3c2529594a7feec25d00d752941534532f0d5b3e19d78d9f630eb733179b",
-      "theorem": "ProofsLean.MNCore.Issue.InstructionLine.costBelowEnvelope_finite",
-      "scope": "Finite subtype of normalized instruction lines whose cost is below a fixed bound and whose payloads satisfy the proved finite envelopes.",
-      "evidence": "Subtype of InstructionLine.inFiniteEnvelope_finite; cost is additionally restricted below the same bound.",
-      "missing": "The parser/assembler and hazard model must prove that every legal line below the cost bound satisfies the payload envelope."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteInstructionLines.lean",
-      "sha256": "1e7e3c2529594a7feec25d00d752941534532f0d5b3e19d78d9f630eb733179b",
-      "theorem": "ProofsLean.MNCore.Issue.InstructionLine.legalCostBelowEnvelope_finite",
-      "scope": "Finite subtype of legal normalized instruction lines below a fixed cost bound, conditional on a linewise envelope inclusion premise.",
-      "evidence": "Applies the finite bounded carrier through an injective embedding using the supplied legal-line envelope premise.",
-      "missing": "The supplied premise is not yet proved for an MNCore machine; opcode/parser completeness, operand range soundness, simultaneous issue, and hazards remain open."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteInstructionLines.lean",
-      "sha256": "1e7e3c2529594a7feec25d00d752941534532f0d5b3e19d78d9f630eb733179b",
-      "theorem": "ProofsLean.MNCore.Issue.InstructionLine.legalCostBelowFinset",
-      "scope": "Finset alphabet for exactly the legal normalized instruction lines below a cost bound, under the stated finite-envelope inclusion premise.",
-      "evidence": "Builds the subtype Fintype and embeds its values through ProofsLean.finiteSubtypeAlphabet; membership is characterized by legality and cost below the bound.",
-      "missing": "The linewise envelope premise and correspondence to complete MN-Core parsed source remain unproved."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.Access.inFiniteEnvelope_finite",
-      "scope": "Finite carrier for accesses whose region lies in the parser-supported PE region envelope, with the tighter <512 address bound applied to GRF0/GRF1; the bank is one of ten constructors.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json records LM0/LM1 capacities of 4096 and GRF0/GRF1 capacities of 512; Bank constructors are mirrored from the issue checker.",
-      "missing": "Bank-specific address legality, parser correspondence, and bounded operand/line carriers."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedOperand.inFiniteEnvelope_finite",
-      "parser_source": "proofs_lean/ProofsLean/PEParser.lean",
-      "parser_source_sha256": "469440eaea8e65f57fc4b2a1d1b5f6e3ad093df4828b65a65f1b58393c1118a4",
-      "parser_fragment": "parseParsedPEOperand?",
-      "scope": "Finite carrier for structured PE operands under numeric envelopes. Parsed mask selector and OMR indices store their parser u8 values in Fin 256; legality envelopes narrow them to mask values below 32 and OMR values 1..15. BAR and matrix operand widths are represented by Fin 5, with legality envelopes narrowing BAR to 1/2 and matrix to 1/2/4. Matrix row, L1BM/L2BM address, and DAR address use Fin (2^32); L2B selectors use Fin 256. Their legal envelopes narrow rows below 16, L1BM addresses below 8192, L2BM addresses below 32768, DAR addresses below 1024, and L2B selectors below 8. A separate Lean parser fragment handles forwarding/fixed, OMR, BAR, matrix, L1BM, L2BM, DAR, nowrite, and ordinary memory operands.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: OMR and BAR width boundaries, exhaustive mask selectors 0..255 with exactly 0..31 accepted, matrix rows, L1BM and L2BM addresses/selectors, DAR addresses, memory widths 1/2/4, and PE region bounds. `PEParser.lean` checks `$imr255` and `$omr255` are retained while `$imr256` and `$omr256` are rejected.",
-      "missing": "No theorem establishes that Rust/assembler accepted operands all parse inside this envelope; bank/opcode-specific alignment and width legality, finite PE lines, and complete machine-level legality remain open."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedExpr.destinationsInFiniteEnvelope_finite",
-      "scope": "Finite carrier for Nodup destination lists whose operands lie in the finite PE operand envelope; the length bound follows from the finite operand carrier cardinality.",
-      "evidence": "General finite-type argument plus selected assemble3 probes rejecting repeated output categories, including distinct LM0 addresses, OMR entries, and nowrite outputs.",
-      "missing": "No proof yet that every assembler-accepted opcode/parser destination list is Nodup and lies in the operand envelope; the probes cover representative forms only."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedL1bSet.inFiniteEnvelope_finite",
-      "parser_source": "proofs_lean/ProofsLean/Issue.lean",
-      "parser_source_sha256": "0b10e30ab80088247ab69f7e99db1bbb13ae8605df7fb351da1da7ced708dadd",
-      "parser_fragment": "parseParsedL1bSet?, parseParsedL2Opcode?",
-      "parser_range_theorem": "ProofsLean.MNCore.Issue.parsedL1bAddressModeSet_inFiniteEnvelope",
-      "scope": "L1B membership masks are represented directly by Fin 256 and immode selectors by Fin 8; Lean parses canonical decimal address[/immode] and bracketed list selectors and covers every `parse_l2_opcode` branch of ParsedL2Op.",
-      "evidence": "`Issue.lean`: both selector parsers and envelope theorems; L2 opcode fixtures cover broadcast list/default, direction-dependent distribution/gather, from-L1B u8 range, RRN reductions/reduce2, dars/darw, and malformed RRN rejection. Typed-operand wrappers derive direction from the first operand. Selector fixtures cover all-eight, singleton, whitespace, empty-list rejection, and out-of-range rejection. assemble3 accepts the all-eight selector `@0/7`, all 64 address/immode pairs in 0..7, and rejects address 8 and immode 8.",
-      "missing": "Full PE expression parsing and parser correspondence for all L1/L2 expression forms; parser-to-assembler acceptance correspondence is not established."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.mabdiffInFiniteEnvelope_finite",
-      "parser_source": "proofs_lean/ProofsLean/Issue.lean",
-      "parser_source_sha256": "0b10e30ab80088247ab69f7e99db1bbb13ae8605df7fb351da1da7ced708dadd",
-      "parser_fragment": "parsedMabdiff?, parseParsedL1Opcode?",
-      "parser_range_theorem": "ProofsLean.MNCore.Issue.parsedMabdiff?_boundaries",
-      "scope": "Finite subtype for signed L1BM MAB differences in [-255, 255].",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: explicit signed offsets -255..255 accepted and -256/+256 rejected in both PE-to-L1BM gather and L1BM-to-PE distribution operand directions. The SDM documents useful values 0..15.",
-      "missing": "The standalone `ParsedL1Op` type still admits arbitrary Int values, and the bounded parser construction is not yet composed through complete PE expression parsing or proved complete for all assembler-accepted source lines."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedRrn.inFiniteEnvelope_finite",
-      "scope": "Finite carrier for the eight reduction operation codes and RRN precision characters below Unicode scalar 128; `ParsedRrn.precision` carries this bound in its type.",
-      "evidence": "`ParsedRrn.precision` is a subtype with the `<128` proof. `parseParsedMvRrn?` constructs that subtype only after checking the bound and recognizes the documented precision/opcode combinations; finiteCode maps it to `Fin 128 × Fin 8`.",
-      "missing": "Assembler acceptance correspondence for the complete L1/L2 RRN spelling inventory and source-line parser coverage remains unproved."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedL1Mabdiff.inFiniteEnvelope_finite",
-      "scope": "Finite tagged carrier for the `distrib` and `gather` MAB-offset variants in the observed signed envelope.",
-      "evidence": "Shares the exhaustive signed-offset assemble3 probes recorded in `isa-bounds/reference.json`.",
-      "missing": "This projection covers only the two MAB-offset variants; no theorem yet connects every L1 parser output to the finite offset envelope."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedL1Selector.inFiniteEnvelope_finite",
-      "scope": "Finite tagged carrier for assembler-accepted L1BM `mwrite` and `m4write` selectors below 16; parser values are separately represented by Fin 256.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: exhaustive acceptance of l1bmm@0..15 and l1bmm4@0..15, with @16 rejected for both.",
-      "missing": "The L1 opcode parser retains Rust's u8 selector range, which is wider than this assembler-valid 0..15 envelope; parser output is not proved to lie in this narrower subset."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedL1Op.inFiniteEnvelope_finite",
-      "parser_source": "proofs_lean/ProofsLean/Issue.lean",
-      "parser_source_sha256": "0b10e30ab80088247ab69f7e99db1bbb13ae8605df7fb351da1da7ced708dadd",
-      "parser_fragment": "parseParsedL1Opcode?",
-      "scope": "Finite tagged carrier for all nine ParsedL1Op variants under the observed mab selector, RRN precision and MAB difference envelopes; parsed mwrite/m4write selectors use Fin 256.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: l1bmm/l1bmm4 selectors 0..15, signed mabdiff -255..255 in both gather/distribution operand directions, plus ParsedRrn's explicit ASCII precision envelope and finite opcode set. `Issue.lean` fixtures cover all nine Rust L1 opcode branches, direction-dependent d derived from the first typed operand, u8 selector parsing, signed offsets, RRN parsing, and round suffixes.",
-      "missing": "No theorem yet proves every output of `parseParsedL1Opcode?` lies in the finite envelope (the Rust parser's u8 selector range is wider than the assembler's 0..15 range), and no finite PE-line or machine-level carrier is composed from it."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedL2Op.inFiniteEnvelope_finite",
-      "scope": "Finite tagged carrier for all ten ParsedL2Op variants under bounded L1B set, from-L1B selector, and RRN envelopes; parsed from-L1B selector uses Fin 256.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: all 64 L1B set pairs, l2bm@0..7 accepted/@8 rejected, and finite RRN opcode/precision carrier.",
-      "missing": "The envelope is not yet proved to contain every assembler-accepted ParsedL2Op parse, and no finite PE-line or machine-level carrier is composed from it."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedL2FromL1.inFiniteEnvelope_finite",
-      "scope": "Finite tagged carrier for assembler-accepted `ParsedL2Op.fromL1b` selectors below 8; parsed values use Fin 256.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: l2bm@0..7 accepted and @8 rejected.",
-      "missing": "Only the from-L1B selector payload is bounded; complete ParsedL2Op finiteness and parser-to-envelope soundness remain unproved."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.waitTagInFiniteEnvelope_finite",
-      "parser_source": "proofs_lean/ProofsLean/Issue.lean",
-      "parser_source_sha256": "0b10e30ab80088247ab69f7e99db1bbb13ae8605df7fb351da1da7ced708dadd",
-      "parser_fragment": "parseParsedWaitTag?, parseParsedNopLine?",
-      "parser_range_theorem": "ProofsLean.MNCore.Issue.parseParsedWaitTag_value_bounded",
-      "parser_legality_theorem": "ProofsLean.MNCore.Issue.parseParsedNopLine_checked_wait_positive",
-      "scope": "Finite carrier for positive wait tags below 256.",
-      "evidence": "`Issue.lean` parses i01, iFF, and syntactic i00 into Fin 256 and rejects i100; proofs_lean/evidence/isa-bounds/reference.json records assemble3 rejection of i00/i100, acceptance of i01/iFF, and exhaustive acceptance probes for 1..255.",
-      "missing": "Canonical nop plus optional wait syntax is parsed, but full Rust parse_line syntax and assembler correspondence are not proved. The checker enforces the observed nonzero rule on this AST."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.optionWaitTagInFiniteEnvelope_finite",
-      "scope": "Finite optional wait tags whose present value lies in 1..255.",
-      "evidence": "Same assemble3 wait-tag boundaries as waitTagInFiniteEnvelope_finite.",
-      "missing": "ParsedLine and InstructionLine nop wait tags store Option (Fin 256); the canonical nop parser composes with the checker, while full parser-to-assembler correspondence remains open."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.parsedBfArgInFiniteEnvelope_finite",
-      "scope": "Finite optional mantissa-length arguments in the hbfe/hbfn range 6..9.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: exhaustive u8 argument probes for hbfe/hbfn; exactly 6..9 are accepted.",
-      "missing": "Connection from parsed hbfe/hbfn expressions to this range and finite composition for all ParsedOp/PE-line fields."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.projectLine_expression_count_le_ten",
-      "scope": "Legal projected PE rows have at most ten expressions, from ten unique issue groups and projection-assigned distinct IDs.",
-      "evidence": "Formal consequence of Issue.groupsUnique and ParsedExpr.issueGroup being total; issue groups are mirrored from simulator/core/src/issue.rs.",
-      "missing": "Per-op source/destination arity constraints, finite numeric payloads, parser/assembler completeness, and finite PE line alphabet."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedMask.inFiniteEnvelope_finite",
-      "scope": "Finite subtype for ParsedMask patterns and entry selectors below 32.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: exhaustive u8 IMR selector probes 0..255; exactly 0..31 are accepted. These are mask selectors, not OMR entries.",
-      "missing": "Proof that all assembler-accepted PE masks parse into this subtype, plus other operand fields and whole-line finiteness."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedMaskDirective.inFiniteEnvelope_finite",
-      "scope": "Finite carrier for control-state mask directives with width 2 or 4 and selector below 32; parsed selectors are Fin 256 after Rust-compatible u8 casting.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: exhaustive u8 selectors 0..255 for maskn, maskln, and masklln; each accepts exactly 0..31. Width alternatives follow these directive spellings.",
-      "missing": "Prove that every assembler-accepted parsed directive has selector below 32, plus whole-machine finite composition."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.ParsedLine.updateMaskState_inFiniteEnvelope",
-      "scope": "Mask control-state updates preserve the finite directive envelope; non-directive lines preserve the previous bounded state.",
-      "evidence": "Lean case analysis over ParsedLine.updateMaskState and the directive envelope; accepted width and selector bounds are recorded in isa-bounds/reference.json.",
-      "missing": "Prove every assembler-accepted directive is represented by the bounded ParsedLine case and compose the state transition into MNCore.machine."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/ParsedIntegerStep.lean",
-      "sha256": "5f8d1b74e82b64b29c9453c3b1683186542e7d7d4a3adab1c94f1efd6a1a93d3",
-      "theorem": "ProofsLean.MNCore.PEMemory.parseMaskDirectiveOperator_width_inFiniteEnvelope",
-      "scope": "The mask operator parser produces only width 2 or 4.",
-      "evidence": "Direct case analysis of the operator parser: `ll` selects 4; `l` and the default form select 2.",
-      "missing": "Connect complete ParsedLine mask parsing, assembler-accepted selector range, and state normalization into the machine transition model."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/ParsedIntegerStep.lean",
-      "sha256": "5f8d1b74e82b64b29c9453c3b1683186542e7d7d4a3adab1c94f1efd6a1a93d3",
-      "theorem": "ProofsLean.MNCore.PEMemory.parseMaskDirective_inFiniteEnvelope",
-      "scope": "Every parsed mask directive with assembler-legal selector 0..31 satisfies the finite ParsedLine envelope; parsed selector values are stored in Fin 256 after `% 256`.",
-      "evidence": "Lean connects parseMaskDirective? output to the operator-width theorem; the 0..31 selector condition comes from the official assemble3 boundary probes.",
-      "missing": "The selector-range premise is not proved for arbitrary parser outputs (Fin 256 permits values through 255); connect this legal subset to the full machine semantics."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.omrEntryInFiniteEnvelope_finite",
-      "scope": "Finite subtype for assembler-supported OMR entry values 1 through 15; zero is excluded.",
-      "evidence": "proofs_lean/evidence/isa-bounds/reference.json: exhaustive `u8` OMR destination selector probes 0..255; exactly 1..15 are accepted.",
-      "missing": "Proof that all assembler-accepted OMR operands parse into this subtype, plus the other operand fields and whole-line finiteness."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.natBelow_finite",
-      "scope": "Every subtype of Nat below an arbitrary bound is finite, by injection into Fin bound.",
-      "evidence": "General Lean encoding argument; per-field numeric bounds remain supported by their individual assembler probes.",
-      "missing": "A PE operand/line carrier combining these bounded scalar fields and parser correspondence proofs."
-    },
-    {
-      "source": "proofs_lean/ProofsLean/FiniteIssue.lean",
-      "sha256": "cd13b07b3e94dceaddb4a8fea1b3bf7728dac5ed301c5c247a7324c495383866",
-      "theorem": "ProofsLean.MNCore.Issue.optionNatBelow_finite",
-      "scope": "Optional Nat values whose present payloads are below an arbitrary bound form a finite subtype.",
-      "evidence": "General Lean encoding argument; optional operand-field bounds are recorded in the ISA boundary evidence.",
-      "missing": "A PE operand/line carrier combining these bounded scalar fields and parser correspondence proofs."
-    }
-  ],
   "datapath_fragments": [
     {
       "source": "proofs_lean/ProofsLean/IntegerALU.lean",
@@ -911,8 +449,7 @@
       "missing": "Directive resolution for memory targets, mask-state timing, hazards, parallel ports and universal reference conformance",
       "source_basis": [
         {
-          "source": "simulator/core/src/machine.rs",
-          "sha256": "cc62a4f9752f070b5d4e22887770f187f30c90763e15b746c245d9d7624c5378"
+          "source": "simulator/core/src/machine.rs"
         }
       ]
     },
@@ -944,7 +481,7 @@
         "cases": 42,
         "matched_cases": 37,
         "unresolved_cases": 5,
-        "scope": "Explicit reference target for ALU/MAU/mread/L1-to-PE forwarding; absent mread output observed as zero; L1-to-PE absence unresolved in these probes; normal finite producer values, nop/noforward, discard/chain/write masks and flags-only writes; not full hazards or numerical poison",
+        "scope": "Explicit reference target for ALU/MAU/mread/L1-to-PE forwarding; absent mread output observed as zero; L1-to-PE absence unresolved; normal finite producer values, nop/noforward, discard/chain/write masks and flags-only writes; not full hazards or numerical poison",
         "formal_conformance_proof": false
       }
     },
@@ -968,21 +505,19 @@
     },
     {
       "source": "proofs_lean/ProofsLean/Issue.lean",
-      "sha256": "0b10e30ab80088247ab69f7e99db1bbb13ae8605df7fb351da1da7ced708dadd",
+      "sha256": "32abd03b2273114e7c18ac074a06c0fe9d806565fc7ccd4ea82fdb3a4a75405e",
       "implemented": "Full structural PE Op/Operand payload mirror, issue projection, abstract PE-line rules, and a partial parsed-op to integer-ALU bridge for supported L/I/S integer operations and packbit",
       "scope": "The Rust enum inventory is checked against Lean constructors. A separate partial executor covers supported integer ALU/zero/immediate expressions with direct PE-memory destinations, masks/flush and ordered multiple destinations; this is not full ISA semantics",
       "source_basis": [
         {
-          "source": "simulator/core/src/vsm.rs",
-          "sha256": "cf5a6a7e4d3e393c78181318a8dd800b55dd3e68fe40edcee09c9e094b80413e"
+          "source": "simulator/core/src/vsm.rs"
         },
         {
-          "source": "simulator/core/src/issue.rs",
-          "sha256": "9470677f321c79a980a0487706c8e360777fcb5c4f3feab4d4f181e551ad9b29"
+          "source": "simulator/core/src/issue.rs"
         },
         {
           "source": "proofs_lean/ProofsLean/ParsedIntegerStep.lean",
-          "sha256": "5f8d1b74e82b64b29c9453c3b1683186542e7d7d4a3adab1c94f1efd6a1a93d3"
+          "sha256": "abcecd9147e41ab71d225cf8df0e7ab0fb5e66975b25d0eb313ffbb6b4c78de5"
         }
       ],
       "missing": "VSM parser correspondence, non-PE and matrix destinations, floating/MAU/L1/L2/MV execution, all assembler legality checks outside issue.rs, hardware correspondence and integration with the total instruction transition",
@@ -995,21 +530,10 @@
         "msl",
         "msr"
       ],
-      "status": "reference_profile_connected_hardware_discrepancy_open",
+      "status": "open",
       "manual_reading": "General one-long-word ALU rule says local first-input LSB passes through",
       "reference_observation": "MSB rotates; LSB is zero even for nonzero llr input",
-      "canonical_partial_step": "unknown because the standalone UntypedALU fragment does not choose between targets",
-      "whole_machine_step": {
-        "status": "connected_to_reference_binary_profile",
-        "source": "ProofsLean/WholeMachineStep.lean",
-        "implementation": "mslMsrOutputBus preserves the rotated MSB longword and writes zero to the LSB longword",
-        "supporting_theorem": "ProofsLean.MNCore.mslMsrOutputBus_keeps_msb_longword_only",
-        "reference_profile_theorems": [
-          "ProofsLean.MNCore.UntypedALU.reference_msl_lsb_zero",
-          "ProofsLean.MNCore.UntypedALU.reference_msr_lsb_zero"
-        ]
-      },
-      "remaining_question": "Whether the reference-binary behavior or the manual's LSB-passthrough rule describes hardware remains unresolved; the whole-machine VSM executor models the reference binary.",
+      "canonical_partial_step": "unknown",
       "evidence": "proofs_lean/evidence/untyped-alu/initial-manual-assumption/reference.json",
       "snapshot_manifest_sha256": "78e5138c203fde67b490c592df9ecc787d7fa18177ca5ca69860d7fc1ebc7335"
     }
@@ -1023,32 +547,16 @@
       "error": "Legacy local simulator suppressed LSB write for all-zero long mask; official binary writes it",
       "evidence": "proofs_lean/evidence/masks/initial-simulator-assumption/reference.json",
       "snapshot_manifest_sha256": "a44cf4d978462cf8332519f981210946ed85a3a476ec89160796bd355729f106",
-      "corrected_simulator_source_sha256": "cc62a4f9752f070b5d4e22887770f187f30c90763e15b746c245d9d7624c5378"
-    },
-    {
-      "operations": [
-        "matrix MAU block-float dot accumulation"
-      ],
-      "status": "corrected_local_simulator",
-      "error": "The exact adder assumed the significand top bit was at most 125 and cast a negative normalization shift to u32 when accumulation carried into bit 126 or 127, panicking during matrix bf_dot.",
-      "regression_test": "mncore_sim::float::tests::matrix_dot_add_normalizes_a_carry_above_the_adder_top_bit",
-      "arithmetic_differential": {
-        "evidence": "proofs_lean/evidence/matrix-bf/reference.json",
-        "cases": 584,
-        "matched": 584,
-        "scope": "D/F/G/H matrix block-float dot and accumulator FMA arithmetic; not whole-machine conformance."
-      },
-      "corrected_source_sha256": "dc73b658fbd57c8b6e9baa28e03a6aeb3f2ba8e7c5c2d3158704cb9468f757e2"
+      "corrected_simulator_source": "simulator/core/src/machine.rs"
     }
   ],
   "forwarding_findings": {
     "evidence": "proofs_lean/evidence/forwarding/initial-uniform-assumption/reference.json",
     "snapshot_manifest_sha256": "951676c2b4bf40675ac77554617ac1fa735c1fc7bc6031caecfc627031914aca",
     "withdrawn_retention_hypothesis_manifest_sha256": "35f72f4988c790423e65ebb6a5bee42189e59b4b0093ca64845f8c9f0007b986",
-    "corrected_simulator_source_sha256": "cc62a4f9752f070b5d4e22887770f187f30c90763e15b746c245d9d7624c5378",
+    "corrected_simulator_source": "simulator/core/src/machine.rs",
     "corrected_model_error": "Flags-only mask-register writes do not force invalid forwarding data",
     "open_manual_reference_difference": "Absent matrix-read output observed as zero, not a disabled-producer error",
-    "l1_to_pe_absent_source_behavior": "simulator/core/src/machine.rs retains the previous LBF error and payload when no L1BM-to-PE producer is present; modeled by ProofsLean.MNCore.Forwarding.advanceReference_absent_l1ToPE_preserves",
     "unresolved_encoding_cases": "Five whole VSM cases rejected by type inference; encoded-fragment behavior observed separately, but whole-program legality/decoding correspondence remains unproven"
   },
   "syntax_candidates": [
@@ -1804,32 +1312,11 @@
     },
     {
       "area": "floating_16_32_64_rounding_and_special_values",
-      "status": "partial_datapath_only",
-      "alu_producer_multiplicity": {
-        "behavior": "Multiple recognized floating ALU producers in the same producer group return failure rather than unknown.",
-        "lean_executor": "ProofsLean.MNCore.executeParsedFloatReluProducers",
-        "failure_theorem": "ProofsLean.MNCore.executeParsedFloatReluProducers_multiple_fail",
-        "rust_reference": "simulator/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
-        "scope_limit": "This covers only duplicate expressions all selected by this producer filter; general line issue legality remains governed by Issue.checkParsedTopLine."
-      }
+      "status": "partial_datapath_only"
     },
     {
       "area": "block_floating_conversion_and_mantissa_width",
-      "status": "partial_datapath_only",
-      "whole_state_lowering_failures": {
-        "behavior": "A recognized bfn/bfe producer whose source/destination shape cannot be lowered now returns failure instead of unknown.",
-        "lean_executor": "ProofsLean.MNCore.executeParsedBlockFloatAtMAB",
-        "failure_theorem": "ProofsLean.MNCore.executeParsedBlockFloatAtMAB_lowering_failure",
-        "rust_reference": "simulator/core/src/machine.rs::Machine::compute_bfn propagates read_alu_input errors and unsupported Machine::write errors as ExecError.",
-        "scope_limit": "This classifies lowering failures; valid block-float read/write behavior still requires whole-machine Rust differential coverage."
-      },
-      "alu_producer_multiplicity": {
-        "behavior": "Multiple recognized block-float ALU producers in one producer group return failure rather than unknown.",
-        "lean_executor": "ProofsLean.MNCore.executeParsedBlockFloatProducer",
-        "failure_theorem": "ProofsLean.MNCore.executeParsedBlockFloatProducer_multiple_fail",
-        "rust_reference": "simulator/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
-        "scope_limit": "This covers only duplicate expressions all selected by this producer filter; general line issue legality remains governed by Issue.checkParsedTopLine."
-      }
+      "status": "partial_datapath_only"
     },
     {
       "area": "wide_access_and_lsb_passthrough",
@@ -1853,447 +1340,27 @@
     },
     {
       "area": "matrix_registers_and_matrix_operations",
-      "status": "partial_whole_machine_transition",
-      "source_algorithm_audit": {
-        "rust_source": "simulator/core/src/machine.rs:1350-1429; simulator/core/src/float.rs:192-208,310-421",
-        "lean_source": "proofs_lean/ProofsLean/WholeMachineStep.lean:1428-1705; proofs_lean/ProofsLean/ParsedIntegerStep.lean:2511-2587; proofs_lean/ProofsLean/RRN.lean:239-380",
-        "checked_correspondences": [
-          "D/F/G/H matrix logical row counts and element strides; F dot products select columns 0,2,4,6",
-          "Per-PE input lane counts, FMA-only accumulator reads, and D/H output rounding formats",
-          "u/d row activation and inactive-row accumulator passthrough for FMA",
-          "Block-float exponent validation, dropped partial-product correction, adder-grid accumulator alignment, sticky-jammed addition, and final output encoding",
-          "Per-PE output packing and sign-derived MAU flags",
-          "MAU source memory reads ignore destination-only operand masks, matching Rust read_raw_untraced"
-        ],
-        "audit_kind": "manual_source_crosswalk",
-        "rust_runtime_differential": false,
-        "arithmetic_fragment_differential": {
-          "evidence": "proofs_lean/evidence/matrix-bf/reference.json",
-          "runner": "proofs_lean/scripts/check_matrix_bf_reference.py",
-          "reference": "simulator/core/src/float.rs::bf_dot + mat_fma",
-          "cases": 584,
-          "matched": 584,
-          "scope": "D/F/G/H block-float dot and accumulator FMA arithmetic, including D/H output-rounding variants. Operand reading, matrix layout, row masks, PE packing, flags, poison, issue timing, and whole-machine command behavior are outside this comparison.",
-          "universal_conformance_proof": false
-        },
-        "formal_rust_lean_equivalence": false,
-        "commit_order_frame": {
-          "rust_source_order": "Rust computes all producers from pre-issue operands, applies matrix-register writes, then commits PE destinations.",
-          "lean_order": "The Lean whole-state line transition commits PE producer destinations, applies MAU PE destinations, then commits matrix-register writes.",
-          "noninterference_theorems": [
-            "ProofsLean.MNCore.executeParsedMatrixWritesAtMAB_preserves_pe_state",
-            "ProofsLean.MNCore.executeParsedMatrixWritesAtMABs_preserves_pe_state",
-            "ProofsLean.MNCore.executeParsedMatrixMAUAndWrites_preserves_post_mau_pe_state"
-          ],
-          "scope": "When the MAU producer and following matrix-write stage succeed, the combined transition preserves the PE registers, forwarding payloads and validity, and PE context produced by the MAU stage. The matrix-write-only frame theorem also covers the same fields for PE producer destinations. This establishes the corresponding state-field noninterference for the represented commit order.",
-          "issue_source": "simulator/core/src/issue.rs:check rejects duplicate PE memory-bank writers and multiple mask-register writers in one issue line."
-        },
-        "mau_commit_frame": {
-          "lean_executor": "ProofsLean.MNCore.commitParsedMatrixMAUPEState",
-          "theorem": "ProofsLean.MNCore.executeParsedMatrixMAUProducer_preserves_matrix_registers",
-          "supporting_theorems": [
-            "ProofsLean.MNCore.commitParsedMatrixMAUPEState_preserves_non_pe_state",
-            "ProofsLean.MNCore.commitParsedMatrixMAUPEState_preserves_matrix_registers",
-            "ProofsLean.MNCore.executeParsedMatrixMAUTransitionAtMAB_preserves_matrix_registers",
-            "ProofsLean.MNCore.executeParsedMatrixMAUAtMABs_preserves_matrix_registers",
-            "ProofsLean.MNCore.propagateParsedMatrixMAUPoison_preserves_matrix_registers"
-          ],
-          "scope": "For every successful matrix-MAU producer, including PE output commit across all MABs and global poison propagation, matrix registers equal their pre-issue values. The isolated PE commit helper also preserves L1BM and turnaround state, block memory, DAR/DARBUF, MV tags and queue, mask directive, and hazard clock.",
-          "source": "proofs_lean/ProofsLean/WholeMachineStep.lean"
-        },
-        "known_failure_classification": {
-          "behavior": "A matrix-MAU calculation with a missing, non-matrix, or row-selected first source, or a missing required vector/accumulator source, returns failure instead of unknown.",
-          "lean_theorems": [
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_missing_matrix_operand_fails",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_wrong_matrix_operand_fails",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_row_selected_matrix_operand_fails",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_missing_vector_operand_fails",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_missing_accumulator_operand_fails"
-          ],
-          "rust_reference": "simulator/core/src/machine.rs::Machine::compute_mat explicitly rejects a non-matrix first source; simulator/core/src/vsm.rs::parse_expr rejects too few operands before Machine::step.",
-          "scope": "For direct Lean AST inputs, malformed missing sources are classified as failure; parser-produced instructions reject insufficient source counts before execution. This does not establish complete Rust/Lean command conformance for valid matrix-MAU instructions."
-        },
-        "source_unknown_classification": {
-          "theorem": "ProofsLean.MNCore.readParsedMatrixMAUSourcePE_resolved_never_unknown",
-          "scope": "For one participating PE, when parsedFloatMAUSourceAttrs? successfully lowers the operand to a direct-memory or forwarding input, the MAU source reader cannot return .unknown if every valid forwarding slot in the state is resolved. Disabled forwarding and invalid lane decoding remain known failures.",
-          "mab_aggregation_theorem": "ProofsLean.MNCore.readParsedMatrixMAUSourceAtMAB_resolved_never_unknown",
-          "aggregation_composition_theorem": "ProofsLean.MNCore.readParsedMatrixMAUSourcePEs_resolved_never_unknown",
-          "aggregation_equivalence_theorem": "ProofsLean.MNCore.readParsedMatrixMAUSourcePEs_eq_loop",
-          "mab_scope": "When the same successful memory/forwarding source-lowering condition holds for each of the four participating PEs, the source-ordered MAB reader cannot return .unknown. Its recursive proof runner is proved equal to the original loop-based accumulation, including failure/unknown short-circuiting and lane order.",
-          "connection_limit": "Connect MAB output through destination writes/MAUF commit and full issue-line transition; derive all calculation/source premises from parser-produced instructions and legal forwarding state.",
-          "lowering_miss_theorem": "ProofsLean.MNCore.readParsedMatrixMAUSourcePE_lowering_miss_fails",
-          "lowering_miss_behavior": "A memory/forward source that cannot be lowered is a known execution failure, matching Rust compute_mat read_raw_elems errors; .unknown is reserved for unresolved forwarding state.",
-          "calculation_executor_theorems": [
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_mul_read_known_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_add_read_known_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_passa_read_known_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_fma_reads_known_never_unknown"
-          ],
-          "calculation_scope": "For each matrix-MAU kind and its parser-arity source list, if the MAB vector read is known and (for fma) the accumulator read is known, the calculation executor cannot return .unknown. The fma accumulator format is explicitly double for D and single otherwise.",
-          "mab_lowering_predicate": "ProofsLean.MNCore.parsedFloatMAUSourceLoweredAtMAB",
-          "lowering_to_calculation_theorems": [
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_mul_lowered_reads_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_add_lowered_reads_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_passa_lowered_reads_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_fma_lowered_reads_never_unknown"
-          ],
-          "packing_theorem": "ProofsLean.MNCore.parsedMatrixMAUPackOutputs_never_unknown",
-          "calculation_to_mab_output_theorem": "ProofsLean.MNCore.executeParsedMatrixMAUAtMAB_calculation_known_never_unknown",
-          "calculation_output_scope": "Given a known matrix-MAU calculation result and a matrix-MAU opcode, PE output packing over all four PEs returns only failure or success. Packing preserves per-PE bus/flag placement through the same ordered PE traversal."
-        },
-        "remaining": "Run command-level Rust differentials for source operands, matrix layout, row masks, PE packing, flags, poison, and forwarding; the arithmetic-only comparison does not establish compute_mat or whole-machine conformance.",
-        "source_mask_lowering": "parsedFloatMAUSourceAttrs? accepts masked and unmasked memory operands, then lowers the same mask-free memory input. Rust read_raw_untraced ignores the operand mask during reads.",
-        "source_mask_theorem": "ProofsLean.MNCore.parsedFloatMAUSourceAttrs?_memory_mask_irrelevant",
-        "destination_lowering_miss_classification": {
-          "behavior": "In matrix-MAU PE destination execution, flush selector, poison-enabled destination, and destination write lowering misses now return failure rather than unknown.",
-          "rust_reference": "simulator/core/src/machine.rs::Machine::write returns ExecError::Unsupported for unsupported destination operands and propagates invalid write/poison conditions as execution errors.",
-          "lean_source": "ProofsLean.MNCore.executeParsedMatrixMAUPEWritesAtMAB",
-          "scope_limit": "This classifies known lowering failures; proving the full PE write loop and whole-line matrix-MAU transition unknown-free still requires premises for calculation outputs and legal destination forms."
-        },
-        "destination_write_knownness": {
-          "helper": "ProofsLean.MNCore.writeParsedMatrixMAUDestinationsAtPE",
-          "theorem": "ProofsLean.MNCore.writeParsedMatrixMAUDestinationsAtPE_never_unknown",
-          "scope": "For each kind, successful memory/forward lowering across all four MAB cycles plus forwardingSourceResolved implies the complete ordered four-cycle/four-PE destination write executor cannot return .unknown. fma requires both vector and accumulator lowering at every cycle.",
-          "remaining": "For lines that co-issue matrix writes, establish matrix-write lowering/read knownness and issue constraints; then derive parser/source premises for matrix-MAU producers and connect the full instruction-line transition.",
-          "ordered_cycle_pe_executor": "ProofsLean.MNCore.executeParsedMatrixMAUWriteCycles",
-          "per_cycle_theorem": "ProofsLean.MNCore.executeParsedMatrixMAUPEWritesAtCycle_never_unknown",
-          "all_cycles_theorem": "ProofsLean.MNCore.executeParsedMatrixMAUWriteCycles_never_unknown",
-          "mab_pewrites_theorem": "ProofsLean.MNCore.executeParsedMatrixMAUPEWritesAtMAB_known_never_unknown",
-          "kind_specific_source_to_pewrite_theorems": [
-            "ProofsLean.MNCore.executeParsedMatrixMAUPEWritesAtMAB_mul_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUPEWritesAtMAB_add_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUPEWritesAtMAB_passa_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUPEWritesAtMAB_fma_lowered_never_unknown"
-          ],
-          "transition_theorem": "ProofsLean.MNCore.executeParsedMatrixMAUTransitionAtMAB_known_never_unknown",
-          "mab_sequence_theorem": "ProofsLean.MNCore.executeParsedMatrixMAUAtMABs_known_never_unknown",
-          "mab_sequence_scope": "A sequence of MAB transitions is unknown-free when each transition is unknown-free for every intermediate committed state; the state-dependent premise explicitly follows the state threaded through the sequence.",
-          "all_mab_sequence_source_theorems": [
-            "ProofsLean.MNCore.executeParsedMatrixMAUAtMABs_mul_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUAtMABs_add_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUAtMABs_passa_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUAtMABs_fma_lowered_never_unknown"
-          ],
-          "all_mab_sequence_scope": "For any coordinate list, if each coordinate and every cycle has successful vector lowering (and fma accumulator lowering) under one resolved readState, the entire state-threaded MAB sequence cannot return .unknown. Read lowering is based on readState while commit state is threaded separately.",
-          "producer_filter_behavior": "executeParsedMatrixMAUProducer classifies multiple selected matrix-MAU producers as failure, matching issue.rs one-expression-per-mau-calc-group rejection.",
-          "producer_source_theorems": [
-            "ProofsLean.MNCore.executeParsedMatrixMAUProducer_mul_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUProducer_add_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUProducer_passa_lowered_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUProducer_fma_lowered_never_unknown"
-          ],
-          "producer_scope": "Given a producer filter containing exactly the shaped MAU expression, successful source lowering on all participating MABs/cycles and resolved forwarding imply the producer stage cannot return .unknown. Poison propagation after successful MAB execution is included.",
-          "mau_and_matrix_write_composition": "ProofsLean.MNCore.executeParsedMatrixMAUAndWrites_known_never_unknown",
-          "mau_and_matrix_write_scope": "The MAU producer/write stage composes without unknown when the producer is known. If the issue line has no matrix-register write producer, the subsequent matrix-write stage is known by its empty-filter branch, so the full executeParsedMatrixMAUAndWrites composition is known.",
-          "matrix_write_empty_theorem": "ProofsLean.MNCore.executeParsedMatrixWritesAtMABs_no_matrix_write_never_unknown",
-          "mau_only_composition_theorem": "ProofsLean.MNCore.executeParsedMatrixMAUAndWrites_no_matrix_write_never_unknown"
-        },
-        "matrix_write_lowering_miss": {
-          "theorem": "ProofsLean.MNCore.lowerParsedMatrixWrite_lowering_miss_is_failure",
-          "behavior": "Any matrix-write lowering miss is a known failure, including mem/forward source forms whose address/source fields cannot be represented.",
-          "rust_reference": "simulator/core/src/machine.rs::Machine::compute_mwrite propagates read_raw_elems errors as ExecError; unsupported source/destination lowering is not an epistemic unknown.",
-          "scope_limit": "Lowering itself is now proved unknown-free; readParsedMatrixWriteBuses may still be unknown only through source read or bus preparation, with enabled unresolved forwarding the confirmed live case. Prove the PE read helper and cycle/coordinate composition next.",
-          "result_theorem": "ProofsLean.MNCore.lowerParsedMatrixWriteResult_never_unknown"
-        },
-        "matrix_write_forward_validation": {
-          "lean_source": "ProofsLean.MNCore.readParsedMatrixWriteBusPE and readParsedMatrixWriteBusesFrom",
-          "behavior": "With forwardingSourceResolved, each PE bus read and the four-PE bus aggregation cannot return .unknown. Disabled forwarding and poison reads fail; known memory/fixed/forwarding values pass through a bus preparation function proved unknown-free. The matrix-write cycle, arbitrary cycle-list executor, and four-cycle executor also cannot return .unknown for a matrix-write expression under the same forwarding premise. Filtered multiple matrix writes compose at one MAB, across any coordinate list, and with a known MAU producer into the matrix-MAU-plus-write stage.",
-          "scope_limit": "The premise excludes enabled forwarding slots whose payload remains unknown; the MAU producer must separately be known. This proves the matrix-MAU-and-write substage, while earlier and later whole-line stages and other instruction families remain outstanding.",
-          "theorems": [
-            "ProofsLean.MNCore.prepareMatrixWriteBus_never_unknown",
-            "ProofsLean.MNCore.readParsedMatrixWriteBusPE_resolved_never_unknown",
-            "ProofsLean.MNCore.readParsedMatrixWriteBuses_resolved_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixWriteCycle_resolved_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixWriteCycles_resolved_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixWriteFourCycle_resolved_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixWriteExpressions_resolved_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixWritesAtMAB_resolved_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixWritesAtMABs_resolved_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUAndWrites_resolved_never_unknown"
-          ]
-        },
-        "mau_and_matrix_write_scope": "The MAU producer/write stage composes without unknown when the producer is known and forwarding sources are resolved, including nonempty matrix-write producer lists. The empty-filter theorem remains a weaker special case.",
-        "whole_line_no_unknown_composition": {
-          "theorem": "ProofsLean.MNCore.executeIntegerProducerInstructionLine_pe_never_unknown_of_stages",
-          "behavior": "For a top-level accepted PE instruction line with supported producers, no unsupported Rust ALU, and completed waits, the ordered whole-line transition cannot return .unknown when each selected producer stage is itself known for every possible preceding state. The shared-block stage condition is derived directly from forwardingSourceResolved using the existing per-expression and source-order composition proofs. The 4096-PE prefix is itself composed from a per-PE unknown-free premise using source-order induction. The float-ReLU issue stage is reduced from a whole-stage condition to a per-selected-expression, per-PE, per-intermediate-state condition and composed over 4096 PEs. The MSL/MSR stage is now reduced to per-selected-expression/per-PE/per-intermediate-state conditions and composed across its 4096-PE traversal. The block-float stage is reduced to per-selected-expression/per-MAB/per-intermediate-state conditions and composed over the complete MAB coordinate list. The matrix-MAU/write command stage now derives its matrix-write/MAB traversal premise from resolved forwarding and retains only matrix-MAU producer knownness as an explicit stage condition. The matrix-MAU producer premise is further reduced to each selected expression’s transition at each MAB and every intermediate state; the MAB traversal and producer filter are composed using existing generic theorems. The matrix-MAU MAB condition now sits at the cycle calculation boundary; the destination/forwarding write loop and the MAB state commit are discharged by composition. The remaining matrix-MAU cycle-calculation premise is characterized by one of mul/add/passa/fma, a recognized precision format, and lowered vector sources (plus the accumulator source for fma); resolved forwarding then proves the calculation known. The per-PE forwarding update is independently proved unknown-free because it only supplies supported issue summaries to the reference update function.",
-          "composed_stages": [
-            "PE producers",
-            "MSL/MSR",
-            "float ReLU",
-            "block-float",
-            "matrix-MAU plus matrix-register writes",
-            "shared-block producers",
-            "L1-to-PE producers"
-          ],
-          "scope_limit": "The matrix-MAU calculation condition is an explicit format/source-lowering predicate per selected expression/MAB/cycle plus resolved forwarding. A matrix-read expression four-cycle transition is known when operand lowering resolves at each cycle. Integer ALU four-cycle execution is known from per-cycle lowering and the condition that every forwarding slot for each cycle is non-unknown; source-specific read-known premises are derivable from that condition. For zero/immediate producers, the public destination lowerer proves every memory target has known source reads, and every ParsedMask flush selector resolves for all register states because selectors are total over pattern bits and Fin 256 entries. The mixed integer-ALU/constant/matrix-read line cycle runner now composes per-expression unknown-freedom over arbitrary expression lists, including state-threaded output slots. A single readiness predicate selects the per-cycle lowering and forwarding-slot obligations by operation and discharges the full mixed line transition. The PE integer/matrix pre-stage filter is named explicitly, excludes L2BM expressions delegated to the shared-block stage, and together with the supported-producer predicate proves every selected expression is ALU/zero/immediate/matrix-read/noforward. For integer-source memory operands, direct address-mode validity now proves source-input lowering succeeds; fixed and forwarding sources always lower. The same address guard proves direct memory destination lowering, and memory mask selection is total. Proving the source parser/accepted-ISA conditions imply these operand guards and exact source/destination shapes remains open. The integer-ALU branch condition is now derived from per-cycle lowerer success and forwardingSourceResolved on the whole-machine state (which supplies non-unknown stateForwardingSlots); deriving lowerer success from accepted source lines and resolved state remains open; constant expressions now use per-cycle destination lowering, and matrix-read expressions use per-cycle source/destination lowering plus total flush selection, as do float-MAU cycles, full Rust/Lean equivalence, and other line forms. Unary integer ALU expressions now compose source, direct-destination, mask, flush, request, and one-input-count success from explicit exact shape and address-validity premises; binary ALU composition and deriving those shape/address premises from accepted parser syntax remain open. The exact two-source ALU lowerer branch is now covered under the same per-operand and direct-destination validity conditions; proving accepted parser inputs imply these shapes and guards remains open. The normalized-source parser-arity predicate now derives exact unary and binary source-list shapes for integer ALU opcodes; correspondence from Rust normalization to that predicate is still unproved, as are destination shape and operand-specific address/lowering guards. All Lean ALU names now dispatch exhaustively to the unary or binary parser-shape theorem. This covers the Lean opcode inventory only; it does not yet mechanically prove the Rust ALU_OPS table and parsed-name inventory are bijective. The whole-machine integer ALU cycle executor now falls back to ordered per-destination lowering when the one-destination form does not lower; it evaluates the first destination once, replicates that prepared result to remaining destinations in source order while replacing only destination and write selection, and updates forwarding from that shared result. A theorem proves each replicated write preserves the result bus. The multi-destination branch is proved unknown-free when the first destination’s source reads are resolved; acceptance of non-memory destination modes remains open. The integer/matrix-read line readiness predicate now accepts either successful single-destination lowering or a nonempty ordered multi-destination lowering after single-form failure, paired with resolved forwarding slots; line-level unknown-freedom composes both paths across all four cycles. Whole-state forwarding resolution now constructs the multi-destination readiness branch directly from each cycle’s failed singleton lowering and successful nonempty ordered-write lowering. Singleton integer ALU `.omr` destinations now fall back after memory-singleton and memory-multiple lowering fail; the OMR transition stores raw ALU flags in the mask register while carrying the flush-adjusted bus into ALU forwarding. Readiness includes successful OMR lowering and total flush resolution, and the four-cycle line unknown-freedom proof composes the OMR branch when its direct-memory source reads are known. The original OMR lowerer accepts direct memory operands; a fallback now lowers fixed and forwarding operands through ParsedIntegerInput, evaluates them with forwarding reads, writes raw flags to the selected OMR entry, and forwards the flush-adjusted bus. The line readiness theorem includes this fallback when source forwarding slots are resolved. Writable entries are 1–15. A singleton integer ALU `.omr 0` destination now produces the Rust-compatible write failure rather than `.unknown`, with a cycle theorem under the failed-lowering premises. Parsed OMR entries use `Fin 16`, so entries above 15 cannot be represented by this Lean AST. Multiple OMR writes per issue line are rejected by the Rust and Lean one-write-port issue rule (`parsed_topline_check_sound`); Two-destination integer ALU lists containing one direct PE-memory destination and one writable OMR destination are connected in either order, with memory selectors resolved at their Rust write position; the OMR-first path applies the selected flags before resolving the following memory selector. Both writes share the flush-adjusted ALU bus, and sources may be memory, fixed, or forwarding when resolved. Read-only OMR 0 mixed writes with partial side effects, wider or other mixed destination lists, and accepted-parser derivation remain open. Singleton integer ALU `.bar` destinations now lower direct, fixed, and forwarding inputs when their reads resolve, apply destination selection and flush to the result bus, and carry BAR0/BAR1 updates through the integer line transition into PE context; the four-cycle line readiness proof covers this path. The whole-machine connection is deliberately restricted to exactly one integer ALU expression per issue line containing a BAR destination; mixed-expression and multi-destination BAR lines remain `.unknown` until ordered BAR write and address re-resolution semantics are modeled. Singleton `.nowrite` integer ALU destinations now lower supported unary/binary source shapes, evaluate the request, apply flush to the result bus, leave architectural PE files unchanged (proved by `commitParsedMaskedWrite_nowrite_preserves_files`), and update ALU forwarding from that bus; their source lowering accepts memory, fixed, and forwarding operands when their reads resolve.",
-          "derived_premises": [
-            "ProofsLean.MNCore.executeParsedSharedBlockProducers_resolved_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUAndWrites_resolved_never_unknown",
-            "ProofsLean.MNCore.updateSupportedPELineForwarding_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMatrixReadTargets_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMatrixReadCycle_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMatrixReadCycles_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUCycles_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMaskedWriteWithForwarding_never_unknown_of_reads",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMaskedWrite_never_unknown_of_reads",
-            "ProofsLean.MNCore.PEMemory.prepareParsedConstantTarget_never_unknown_of_reads",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMaskedConstantWrites_never_unknown_of_reads",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedIntegerAccessesInLine_constant_sources_are_memory",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedIntegerAccessesInLine_constant_reads_known",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedConstantDestination_memory_reads_known",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedConstantDestinations_reads_known",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedConstantWrites_reads_known",
-            "ProofsLean.MNCore.PEMemory.resolveFlushSelection?_always_resolves",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_constant_never_unknown_of_lowered",
-            "ProofsLean.MNCore.PEMemory.ParsedIntegerInput.readWithForwarding_never_unknown_of_slots_resolved",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_never_unknown_of_lowered_and_slots_resolved",
-            "ProofsLean.MNCore.stateForwardingSlots_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMatrixReadLineExpression_alu_never_unknown_of_lowered",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMatrixReadLineExpression_constant_never_unknown_of_lowered",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMatrixReadLineExpression_matrixRead_never_unknown_of_lowered",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMatrixReadLineExpression_never_unknown_of_ready",
-            "ProofsLean.MNCore.parsedIntegerMatrixReadLineExpressionReady_alu_of_lowered_and_resolved",
-            "ProofsLean.MNCore.parsedIntegerMatrixReadLineExpressionReady_constant_of_lowered",
-            "ProofsLean.MNCore.parsedIntegerMatrixReadLineExpressionReady_matrixRead_of_lowered",
-            "ProofsLean.MNCore.supported_mau_has_known_dispatch_family",
-            "ProofsLean.MNCore.parsedL1Producer_has_complete_dispatch_classification",
-            "ProofsLean.MNCore.parsedL2Producer_is_selected_for_shared_block",
-            "ProofsLean.MNCore.parsedExpr_supported_stage_input_is_candidate",
-            "ProofsLean.MNCore.PEMemory.ParsedOperand.toParsedIntegerInput_isSome_of_lowering_valid",
-            "ProofsLean.MNCore.PEMemory.ParsedOperand.toDirectMemoryDestination_isSome_of_valid",
-            "ProofsLean.MNCore.PEMemory.ParsedOperand.resolveMemoryWriteSelection_mem_isSome",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_omr_input_never_unknown_of_resolved",
-            "ProofsLean.MNCore.Issue.parsed_topline_check_sound",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_omr_memory_then_input_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_omr_input_then_memory_never_unknown_of_resolved"
-          ],
-          "theorems": [
-            "ProofsLean.MNCore.executeIntegerProducerLineAtPEs_never_unknown",
-            "ProofsLean.MNCore.executeIntegerProducerInstructionLine_pe_never_unknown_of_stages",
-            "ProofsLean.MNCore.executeParsedFloatReluAtPEs_never_unknown",
-            "ProofsLean.MNCore.executeParsedFloatReluProducers_per_pe_never_unknown",
-            "ProofsLean.MNCore.executeParsedMslMsrAtPEs_never_unknown",
-            "ProofsLean.MNCore.executeParsedMslMsrProducers_per_pe_never_unknown",
-            "ProofsLean.MNCore.executeParsedBlockFloatAtMABs_never_unknown",
-            "ProofsLean.MNCore.executeParsedBlockFloatProducer_at_mab_never_unknown",
-            "ProofsLean.MNCore.executeParsedMatrixMAUAndWrites_resolved_never_unknown",
-            "ProofsLean.MNCore.parsedMatrixMAUCalculationLoweredAtMAB_is_matrix_op",
-            "ProofsLean.MNCore.executeParsedMatrixMAUCalculationAtMAB_lowered_never_unknown",
-            "ProofsLean.MNCore.updateSupportedPELineForwarding_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMatrixReadTargets_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMatrixReadCycle_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMatrixReadCycles_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMatrixReadExprCycles_never_unknown",
-            "ProofsLean.MNCore.PEMemory.parsedMatrixReadExprFourCycleStep_never_unknown",
-            "ProofsLean.MNCore.PEMemory.parsedMatrixReadExprFourCycleStep_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUCycles_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycles_never_unknown",
-            "ProofsLean.MNCore.PEMemory.parsedIntegerALUExprFourCycleStep_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.parsedIntegerALUExprFourCycleStep_alu_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedConstantDestination_memory_reads_known",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedConstantDestinations_reads_known",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedConstantWrites_reads_known",
-            "ProofsLean.MNCore.PEMemory.resolveFlushSelection?_always_resolves",
-            "ProofsLean.MNCore.PEMemory.parsedIntegerALUExprFourCycleStep_constant_never_unknown_of_lowered",
-            "ProofsLean.MNCore.PEMemory.parsedIntegerALUExprFourCycleStep_alu_never_unknown_of_lowered_and_slots_resolved",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMatrixReadLineExpressions_never_unknown",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMatrixReadLineCycles_never_unknown",
-            "ProofsLean.MNCore.PEMemory.parsedIntegerMatrixReadLineFourCycleStep_never_unknown",
-            "ProofsLean.MNCore.PEMemory.parsedIntegerMatrixReadLineFourCycleStep_never_unknown_of_ready",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedIntegerAccessesInLine_isSome_of_unary_lowering_valid",
-            "ProofsLean.MNCore.PEMemory.ParsedExpr.toDirectMaskedIntegerAccessesInLine_isSome_of_binary_lowering_valid",
-            "ProofsLean.MNCore.Issue.NormalizedExpr.alu_source_count_of_parser_arity",
-            "ProofsLean.MNCore.Issue.NormalizedExpr.alu_unary_sources_of_parser_arity",
-            "ProofsLean.MNCore.Issue.NormalizedExpr.alu_binary_sources_of_parser_arity",
-            "ProofsLean.MNCore.Issue.list_eq_singleton_of_length_eq_one",
-            "ProofsLean.MNCore.Issue.list_eq_pair_of_length_eq_two",
-            "ProofsLean.MNCore.Issue.ParsedAluName.inputCount_eq_one_or_two",
-            "ProofsLean.MNCore.Issue.NormalizedExpr.alu_sources_shape_of_parser_arity",
-            "ProofsLean.MNCore.PEMemory.prepareParsedMaskedIntegerWritesWithForwarding_never_unknown_of_reads",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_never_unknown_of_multiple_destinations_lowered",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_never_unknown_of_multiple_destinations_and_slots_resolved",
-            "ProofsLean.MNCore.parsedIntegerMatrixReadLineExpressionReady_alu_of_multiple_destinations_lowered_and_resolved",
-            "ProofsLean.MNCore.PEMemory.replicatePreparedIntegerResult_preserves_data",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMaskALUWriteWithForwarding_never_unknown_of_reads",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_omr_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMatrixReadLineExpression_never_unknown_of_ready",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerMaskALUWriteWithForwarding_outputs",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerNoWriteALUWithForwarding_outputs",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerNoWriteALUWithForwarding_never_unknown_of_reads",
-            "ProofsLean.MNCore.PEMemory.prepareParsedIntegerALUExprCycle_alu_nowrite_never_unknown_of_resolved",
-            "ProofsLean.MNCore.PEMemory.commitParsedMaskedWrite_nowrite_preserves_files"
-          ]
-        }
-      }
+      "status": "partial_whole_machine_transition"
     },
     {
       "area": "pe_rotations_and_coordinate_operands",
-      "status": "partial_datapath_only",
-      "alu_producer_multiplicity": {
-        "behavior": "Multiple recognized MSL/MSR ALU producers in one producer group return failure rather than unknown.",
-        "lean_executor": "ProofsLean.MNCore.executeParsedMslMsrProducers",
-        "failure_theorem": "ProofsLean.MNCore.executeParsedMslMsrProducers_multiple_fail",
-        "rust_reference": "simulator/core/src/issue.rs::group assigns ALU operations to the alu issue group; duplicate groups are rejected by the issue checker.",
-        "scope_limit": "This covers only duplicate expressions all selected by this producer filter; PE rotation routing and general line issue legality remain separate."
-      },
-      "msl_msr_known_lowering_failures": {
-        "behavior": "A recognized msl/msr expression whose source/destination shape cannot be lowered now returns failure instead of unknown.",
-        "lean_executor": "ProofsLean.MNCore.executeParsedMslMsrAtPE",
-        "failure_theorem": "ProofsLean.MNCore.executeParsedMslMsrAtPE_lowering_failure",
-        "rust_reference": "simulator/core/src/machine.rs::Machine::compute_alu reads each required source through read_alu_input and propagates read errors as ExecError.",
-        "scope_limit": "This classifies lowering failures; PE rotation routing, destination writes, and forwarding still need command-level Rust differential coverage."
-      }
+      "status": "partial_datapath_only"
     },
     {
       "area": "l1bm_transfers_turnaround_and_reductions",
-      "status": "partial_whole_machine_transition",
-      "l1bm_to_pe_issue_multiplicity": {
-        "behavior": "Multiple L1BM-to-PE producers in one line return failure instead of unknown after the line-level issue check.",
-        "lean_executor": "ProofsLean.MNCore.executeParsedL1ToPEProducers",
-        "failure_theorem": "ProofsLean.MNCore.executeParsedL1ToPEProducers_multiple_fail",
-        "rust_reference": "simulator/core/src/issue.rs::group and check reject repeated L1BM/L1BM-turnaround groups and their tested implicit l1bm_emit conflict.",
-        "scope_limit": "The theorem classifies multiple selected producers; valid single-producer transfer semantics still require command-level Rust differential coverage."
-      },
-      "combined_pe_to_l1_writes": {
-        "newly_connected_case": "PE-to-L1BM mwrite, gather, and reduce producers execute in original expression order. Their PE sources read the pre-issue State, addressed L1BM writes accumulate in that order, and the latest producer replaces the turnaround contents computed from the pre-issue turnaround state, matching Rust Blocks::pe_to_l1 and BlockWrites application.",
-        "rust_evidence": "simulator/core/src/issue.rs:group; simulator/core/src/machine.rs:330-360; simulator/core/src/blocks.rs:146-260,358-365",
-        "lean_executor": "ProofsLean.MNCore.executeParsedL1PEToL1Producers",
-        "supporting_theorem": "ProofsLean.MNCore.executeParsedL1PEToL1ProducerList_two_success",
-        "scope_limit": "The composition theorem assumes each individual producer succeeds; L1BM datapath layout and source operand behavior still require command-level differential conformance."
-      },
-      "l1bm_to_pe_known_destination_failures": {
-        "behavior": "A failed flush-mask resolution or PE destination lowering now returns failure instead of unknown once the transfer and destination forms have been lowered.",
-        "lean_executor": "ProofsLean.MNCore.executeParsedL1ToPEAtPEs",
-        "rust_reference": "simulator/core/src/machine.rs::Machine::write returns ExecError for unsupported PE destinations; mask selections are evaluated from the concrete machine mask state.",
-        "scope_limit": "This classifies concrete destination-resolution failures; it does not establish L1BM transfer command conformance against Rust."
-      },
-      "pe_to_l1bm_known_source_failures": {
-        "behavior": "A PE-to-L1BM memory source that cannot be lowered to a concrete PE read is classified as failure rather than unknown.",
-        "lean_executor": "ProofsLean.MNCore.rawL1MwriteSourceResult",
-        "theorem": "ProofsLean.MNCore.rawL1Mwrite_invalid_memory_source_is_failure",
-        "memory_read_unknown_free_theorem": "ProofsLean.MNCore.readRawL1MwriteBus_memory_never_unknown",
-        "memory_read_unknown_free_scope": "For every direct memory source and PE/cycle, the raw L1 mwrite read is either failure or success; unresolved forwarding cannot arise from this source form.",
-        "mwrite_pe_group_unknown_free_theorems": [
-          "ProofsLean.MNCore.readL1MwritePEList_direct_memory_never_unknown",
-          "ProofsLean.MNCore.readL1MwritePEList_resolved_forward_never_unknown",
-          "ProofsLean.MNCore.readL1MwriteBusesAtBank_direct_memory_never_unknown",
-          "ProofsLean.MNCore.readL1MwriteBusesAtBank_resolved_forward_never_unknown",
-          "ProofsLean.MNCore.readL1M4writeGroupList_direct_memory_never_unknown",
-          "ProofsLean.MNCore.readL1M4writeBusesAtBank_direct_memory_never_unknown",
-          "ProofsLean.MNCore.readL1M4writeGroupList_resolved_forward_never_unknown",
-          "ProofsLean.MNCore.readL1M4writeBusesAtBank_resolved_forward_never_unknown",
-          "ProofsLean.MNCore.executeL1MwriteCycleList_direct_memory_never_unknown",
-          "ProofsLean.MNCore.executeL1MwriteCyclesAtBank_direct_memory_never_unknown",
-          "ProofsLean.MNCore.executeL1MwriteBankList_direct_memory_never_unknown",
-          "ProofsLean.MNCore.executeParsedL1MwriteAtAllBanks_direct_memory_never_unknown",
-          "ProofsLean.MNCore.executeL1MwriteCycleList_resolved_forward_never_unknown",
-          "ProofsLean.MNCore.executeL1MwriteCyclesAtBank_resolved_forward_never_unknown",
-          "ProofsLean.MNCore.executeL1MwriteBankList_resolved_forward_never_unknown",
-          "ProofsLean.MNCore.executeParsedL1MwriteAtAllBanks_resolved_forward_never_unknown",
-          "ProofsLean.MNCore.executeParsedL1MwriteAtAllBanks_resolved_source_never_unknown"
-        ],
-        "mwrite_pe_group_unknown_free_scope": "For a successfully lowered mwrite or m4write whose PE source is direct memory, the guarantee composes across its PE/group reads, all four cycles, and all 64 banks; the complete producer transition cannot return unknown. Forwarding sources and command-level Rust conformance remain open.",
-        "forward_source_condition_theorem": "ProofsLean.MNCore.readRawL1MwriteBus_forward_never_unknown",
-        "forward_source_condition": "For a forwarding source, the raw read cannot return unknown if the forwarding slot is disabled or its stateForwardingSlots value is known/poison. A valid unresolved slot can still return unknown. The state-wide forwardingSourceResolved premise composes this condition across all cycles and banks.",
-        "mwrite_arbitrary_source_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1MwriteAtAllBanks_resolved_source_never_unknown",
-        "mwrite_arbitrary_source_unknown_free_scope": "For any ParsedOperand source, successful mwrite/m4write lowering and forwardingSourceResolved on the read state imply the complete all-bank producer cannot return unknown. Unsupported source shapes become known failure; a valid unresolved forwarding slot is excluded by the premise.",
-        "rust_reference": "simulator/core/src/vsm.rs::parse_operand separates PE-memory banks from L1BM/L2BM/OMR operands; simulator/core/src/machine.rs::Machine::read_raw_untraced reports unsupported non-memory sources.",
-        "scope_limit": "The Lean failure theorem covers malformed direct AST memory banks that cannot represent a Rust PE-memory operand. Parser-produced PE-memory reads still require source-level differential conformance.",
-        "gather_direct_memory_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1GatherAtAllBanks_direct_memory_never_unknown",
-        "gather_direct_memory_unknown_free_scope": "For a successfully lowered gather with direct PE-memory source, MAB/PE reads compose across all four cycles and all 64 L1BM banks; the complete producer transition cannot return unknown.",
-        "gather_resolved_forward_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1GatherAtAllBanks_resolved_forward_never_unknown",
-        "gather_resolved_forward_unknown_free_scope": "A successfully lowered gather with a forward source cannot return unknown across all MAB/PE reads, cycles, and banks when the read state satisfies forwardingSourceResolved. A valid unresolved forwarding slot remains an unknown-producing case; Rust command conformance remains open.",
-        "gather_arbitrary_source_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1GatherAtAllBanks_resolved_source_never_unknown",
-        "gather_arbitrary_source_unknown_free_scope": "For any ParsedOperand source, successful gather lowering and forwardingSourceResolved on the read state imply that the full producer cannot return unknown. Unsupported source operand forms become known failure during raw source lowering."
-      },
-      "pe_to_l1bm_known_lowering_failures": {
-        "behavior": "Unsupported mwrite/gather/reduce operand shapes and unsupported L1BM reduction operations return failure; they no longer propagate unknown from Option-based lowering.",
-        "lean_executors": [
-          "ProofsLean.MNCore.executeParsedL1MwriteAtAllBanks",
-          "ProofsLean.MNCore.executeParsedL1GatherAtAllBanks",
-          "ProofsLean.MNCore.executeParsedL1ReduceAtAllBanks"
-        ],
-        "failure_theorems": [
-          "ProofsLean.MNCore.executeParsedL1MwriteAtAllBanks_lowering_failure",
-          "ProofsLean.MNCore.executeParsedL1GatherAtAllBanks_lowering_failure",
-          "ProofsLean.MNCore.executeParsedL1ReduceAtAllBanks_lowering_failure"
-        ],
-        "rust_reference": "simulator/core/src/blocks.rs::Blocks::pe_to_l1 and reduce_buses return ExecError for unsupported operation/operand combinations.",
-        "scope_limit": "The change classifies malformed or unsupported forms; valid L1BM reduction values and layouts still need command-level Rust differential coverage.",
-        "reduce_direct_memory_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1ReduceAtAllBanks_direct_memory_never_unknown",
-        "reduce_direct_memory_unknown_free_scope": "For successfully lowered reduce/reduce4 with direct PE-memory source, the shared gather read and reduction write generation compose across all four cycles and 64 banks. Unsupported reduction writes remain known failure; Rust command conformance and result-layout differentials remain open.",
-        "reduce_resolved_forward_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1ReduceAtAllBanks_resolved_forward_never_unknown",
-        "reduce_resolved_forward_unknown_free_scope": "For successfully lowered reduce/reduce4 with a forward source, the complete transition cannot return unknown when the read state satisfies forwardingSourceResolved. Unresolved valid slots remain unknown-producing, and Rust result-layout conformance remains open.",
-        "reduce_arbitrary_source_unknown_free_theorem": "ProofsLean.MNCore.executeParsedL1ReduceAtAllBanks_resolved_source_never_unknown",
-        "reduce_arbitrary_source_unknown_free_scope": "For any ParsedOperand source, successful reduce/reduce4 lowering and forwardingSourceResolved on the read state imply that the full producer cannot return unknown. Unsupported source forms and unsupported reduction variants remain known failure."
-      }
+      "status": "partial_datapath_only"
     },
     {
       "area": "l2bm_transfers_and_reductions",
-      "status": "partial_whole_machine_transition",
-      "opcode_result_classification": {
-        "theorem": "ProofsLean.MNCore.executeParsedL2BlockExpression_l2bm_never_unknown",
-        "scope": "Every ParsedL2Op dispatched to executeParsedL2BlockExpression returns success or failure. Address/source lowering failures and unsupported reductions are failures; `.unknown` is reserved for the non-L2 fallback branch.",
-        "dars_result_theorem": "ProofsLean.MNCore.executeParsedDars_never_unknown"
-      },
-      "cross_group_block_write_order": {
-        "issue_groups": "PE-to-L1BM operations use l1bm or l1bm-turnaround; L2BM operations use l2bm. The issue checker permits one operation from each distinct group in a line.",
-        "newly_connected_case": "PE-to-L1BM and L2BM producers now execute in source-expression order. Both read source data from the pre-issue State; their L1BM writes accumulate in that order, so an overlapping later write wins as it does in Rust BlockWrites::apply.",
-        "rust_evidence": "simulator/core/src/issue.rs:group,check; simulator/core/src/machine.rs:330-360; simulator/core/src/blocks.rs:146-365",
-        "lean_executor": "ProofsLean.MNCore.executeParsedSharedBlockProducers",
-        "supporting_theorem": "ProofsLean.MNCore.executeParsedSharedBlockProducerList_two_success",
-        "scope_limit": "Arbitrary mixed shared block producer lists are proved unknown-free when forwardingSourceResolved holds for the pre-issue read state. PE-to-L1BM mwrite/m4write/gather/reduce/reduce4 support arbitrary parsed source operands; unsupported dispatches are no-ops and invalid lowering remains a known failure. Whole-command Rust differential conformance remains open.",
-        "unknown_composition": {
-          "theorem": "ProofsLean.MNCore.executeParsedSharedBlockProducers_never_unknown",
-          "scope": "For arbitrary source-ordered mixed L1BM/L2BM producer lists, if each per-expression transition is unknown-free for every intermediate state, the composed producer runner cannot return unknown. Failure results are preserved; success of each expression is not assumed.",
-          "l1_expression_theorem": "ProofsLean.MNCore.executeParsedL1PEToL1Expression_resolved_never_unknown",
-          "l1_scope": "mwrite/m4write/gather/reduce/reduce4 dispatched PE-to-L1BM expression transitions cannot return .unknown when forwardingSourceResolved holds for the pre-issue read state. Invalid lowering remains a known failure.",
-          "resolved_mixed_list_theorem": "ProofsLean.MNCore.executeParsedSharedBlockProducers_resolved_never_unknown",
-          "remaining": "Derive forwardingSourceResolved from the modeled forwarding lifecycle and establish command-level Rust differential conformance."
-        },
-        "l2bm_list_semantics": {
-          "expression_theorem": "ProofsLean.MNCore.executeParsedSharedBlockExpression_l2bm_never_unknown",
-          "list_theorem": "ProofsLean.MNCore.executeParsedSharedBlockProducerList_l2bm_never_unknown",
-          "scope": "Any source-ordered list whose expressions all have ParsedOp.l2bm dispatches through the shared block executor without returning .unknown, for every initial/intermediate State. Each expression may still fail.",
-          "remaining": "Establish command-level Rust whole-command conformance; L1BM expression and mixed-list unknown-freedom are recorded under unknown_composition."
-        }
-      },
-      "malformed_rrn_guard": {
-        "source": "ProofsLean/WholeMachineStep.lean",
-        "guard": "parsedL2ReductionSupported",
-        "rejection_theorem": "ProofsLean.MNCore.parsedL2Writes_rejects_integer_float_add",
-        "behavior": "Unsupported parsed precision/op combinations are rejected before write generation; they no longer fall through Option.getD 0 as a successful zero write.",
-        "remaining": "This closes the fallback for unsupported RRN combinations; it does not establish complete parser-to-instruction correspondence or reference-binary conformance for L2BM."
-      }
+      "status": "partial_datapath_only"
     },
     {
       "area": "mv_dram_pdm_all_transfer_and_reduction_modes",
-      "status": "partial_whole_machine_transition",
-      "unknown_result_scope": {
-        "theorem": "ProofsLean.MNCore.executeIntegerProducerInstructionLine_mv_never_unknown",
-        "supporting_theorem": "ProofsLean.MNCore.executeParsedMvMemory_never_unknown",
-        "behavior": "For an accepted normalized MV top-level line, both the MV no-op form and ordinary pending-transfer form cannot return unknown. Pending-write construction failure remains a known failure.",
-        "scope_limit": "This proves unknown-freedom for the normalized MV line transition only. It does not prove Rust command conformance, scheduling/timing, or whole-program unknown-freedom."
-      },
-      "completion_scheduling": {
-        "source": "ProofsLean/WholeMachineStep.lean",
-        "event": "ScheduledEvent.completeMvIssue pendingIndex",
-        "scope": "Completes any pending issue, including an untagged MV, by its current pending-queue index; commits the captured writes and marks a tag complete only when no pending issue with that tag remains.",
-        "supporting_theorem": "ProofsLean.MNCore.completePendingMvAtIndex_untagged_head",
-        "tagged_wait_release": "A matching tag releases the stalled PE wait only after the last pending issue with that tag completes; untagged and unrelated completions leave it stalled.",
-        "deterministic_runner": "completePendingMvTagAll drains every currently pending operation with the waited tag before executing the wait line.",
-        "scheduled_wait_entry_theorem": "ProofsLean.MNCore.executeScheduledProgram_wait_enters_stall",
-        "scheduled_wait_release_theorem": "ProofsLean.MNCore.executeScheduledProgram_wait_releases_on_completion",
-        "duplicate_tag_theorem": "ProofsLean.MNCore.completePendingMvTagAll_completes_two_same_tag",
-        "unrelated_pending_theorem": "ProofsLean.MNCore.completePendingMvTagAll_preserves_untagged_issue_between_matches",
-        "remaining": "Queue-index schedules are explicit semantic traces; exact timing and arbitration constraints from hardware remain unmodeled. Whether duplicate live tags are legal on hardware remains unresolved; the model conservatively waits for all pending operations carrying the tag."
-      }
+      "status": "partial_whole_machine_transition"
     },
     {
       "area": "dar_tags_wait_and_completion",
-      "status": "partial_whole_machine_transition",
-      "untagged_mv_progress": "Represented by ScheduledEvent.completeMvIssue; wait release requires the matching tag to have no remaining pending operations. Duplicate live-tag legality on hardware remains unresolved."
+      "status": "partial_whole_machine_transition"
     },
     {
       "area": "initial_state_and_zero_memory",
@@ -2305,10 +1372,6 @@
     },
     {
       "area": "reference_binary_conformance",
-      "status": "unimplemented"
-    },
-    {
-      "area": "all_73_formal_problem_specifications",
       "status": "unimplemented"
     }
   ]

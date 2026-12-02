@@ -1,44 +1,34 @@
 import ProofsLean.InputDependence
 import ProofsLean.StageCommitWalk
-import ProofsLean.WelcomeGapShape
 
-/-! # Write determination for the input-dependence kernel
+/-! # Write determination over bank words: what holds and what does not
 
-`ProofsLean/InputDependence.lean` reduces the input-parametric `2.plus-two` floor
-argument to a single per-line contract,
+`InputDependence.lean` states the per-line contract `LineDeterminedAt`: two
+states that agree on a line's read footprint (a set of PE register words)
+commit the same write list to the observed PE.  This module records which
+lines satisfy it and why it fails in general:
 
-```
-PlusTwoWriteDetermination := ∀ line, LineDeterminedAt plusTwoLineFootprint plusTwoPE line
-```
-
-and leaves it open.  This module audits that residual.  Its finding is negative
-and precise:
-
-* the `nop` and `mv` constructors are **discharged** (§1);
-* the `.pe` constructor is discharged for the *inert* rows — lines whose rows
-  never write a PE register file (§2);
+* the `nop` and `mv` constructors satisfy it at any footprint (§1);
+* so do `.pe` lines whose rows are all *inert* — rows that never write a PE
+  register file (§2);
 * for a general `.pe` line the contract is **not a theorem of the executor**:
   the committed write list depends on per-line state channels that are not
-  bank words, and `WordRef`/`FilesAgreeOn` cannot see them (§3);
-* the exact point of failure is machine-checked: two register files that agree
-  on *every* `WordRef` value but differ in their OPE mask-register file make the
-  executor prepare different write lists and commit different words (§3);
-* a general bridge then shows that **any** two successful steps that agree on
-  all bank words but end with different observed words refute
-  `LineDeterminedAt` at *every* footprint (§4);
-* combining the two gives `PlusTwoWriteDetermination`'s falsity from the two
-  concrete masked-line steps — the only unproved premise, isolated as
-  `WriteDeterminationCounterexampleSteps` (§5).
+  bank words.  §3 machine-checks a witness: two register files that agree on
+  *every* `WordRef` value but differ in their OPE mask-register file make the
+  executor prepare different write lists and commit different words
+  (`preparedWrites_not_determined_by_bank_words`);
+* any two successful steps that agree on all bank words but end with different
+  observed words refute `LineDeterminedAt` at *every* footprint (§4,
+  `not_lineDeterminedAt_of_stepResults_ne`);
+* §5 pins the executor's PE-0 commit for the witness line
+  (`writeDetMasked_step_commit`).
 
-So the residual as stated cannot be discharged: it needs a *channel-aware*
+Hence an equivalence or non-interference argument must use a *channel-aware*
 contract (mask registers, forwarding slots, matrix store, mask directive,
-BAR/T context, hazard clock), not the bank-word footprint.  The kernel's
-payoff `plusTwo_output_forces_footprint_meets` remains valid **conditionally**
-on such a contract; it cannot be re-derived unconditionally from
-`plusTwoLineFootprint`.
+BAR/T context, hazard clock); that contract is `LineDeterminedAtChan` in
+`InputDependenceChannels.lean`.
 
-No `sorry`, no `admit`, no `native_decide`, no new axioms, no existing module is
-edited. -/
+No `sorry`, no `admit`, no `native_decide`, no new axioms. -/
 
 namespace ProofsLean.MNCore
 
@@ -51,7 +41,7 @@ open PEMemory
 
 /-! ## 0. Unwrapping the sealed step
 
-`plusTwoSealedMachine.step` is `executeNormalizedLine` with the three-way
+`valueMachine.step` is `executeNormalizedLine` with the three-way
 `StepResult` squashed to an `Option`.  Every per-line frame below starts from
 the underlying `.ok` equation. -/
 
@@ -60,9 +50,9 @@ theorem stepTo_executeNormalizedLine (line : InstructionLine) (state next : Stat
     (step : StepTo line state next) :
     executeNormalizedLine line.toNormalizedLine state = .ok next := by
   cases executed : executeNormalizedLine line.toNormalizedLine state with
-  | ok result => simpa [StepTo, plusTwoSealedMachine, executed] using step
-  | failure => simp [StepTo, plusTwoSealedMachine, executed] at step
-  | unknown => simp [StepTo, plusTwoSealedMachine, executed] at step
+  | ok result => simpa [StepTo, valueMachine, executed] using step
+  | failure => simp [StepTo, valueMachine, executed] at step
+  | unknown => simp [StepTo, valueMachine, executed] at step
 
 theorem stepTo_nop (count : {n : Nat // 0 < n}) (wait : Option (Fin 256))
     (state next : State) (step : StepTo (.nop count wait) state next) :
@@ -87,24 +77,24 @@ theorem stepTo_pe (expressions : List NormalizedExpr) (state next : State)
 /-! ## 1. `nop` and `mv`
 
 Both constructors leave every PE register file untouched, so both satisfy the
-per-line contract at *any* footprint — in particular at `plusTwoLineFootprint`. -/
+per-line contract at *any* footprint — in particular at `lineReadFootprint`. -/
 
 /-- `nop` lines satisfy the contract (restated for the concrete payoff). -/
 theorem nop_lineDeterminedAt (footprint : InstructionLine → State → Set WordRef)
     (count : {n : Nat // 0 < n}) (wait : Option (Fin 256)) :
-    LineDeterminedAt footprint plusTwoPE (.nop count wait) :=
-  nop_lineDeterminedOn footprint count wait plusTwoPE
+    LineDeterminedAt footprint firstPE (.nop count wait) :=
+  nop_lineDeterminedOn footprint count wait firstPE
 
 /-- `mv` lines satisfy the contract (restated for the concrete payoff). -/
 theorem mv_lineDeterminedAt (footprint : InstructionLine → State → Set WordRef)
     (transfer : NormalizedMv) :
-    LineDeterminedAt footprint plusTwoPE (.mv transfer) :=
+    LineDeterminedAt footprint firstPE (.mv transfer) :=
   lineDeterminedAt_of_frame footprint (.mv transfer)
     (fun state next step => by
       have executed := stepTo_mv transfer state next step
       exact executeNormalizedLine_mv_peRegisters transfer state next
         (by simpa [executeNormalizedLine, NormalizedLine.toInstruction?] using executed))
-    plusTwoPE
+    firstPE
 
 /-! ## 2. The inert `.pe` lines
 
@@ -129,14 +119,14 @@ theorem pe_inert_lineDeterminedAt (footprint : InstructionLine → State → Set
     (expressions : List NormalizedExpr)
     (all : ∀ expression ∈ expressions.map NormalizedExpr.toParsed,
       parsedExprIsPEInertProducer expression = true) :
-    LineDeterminedAt footprint plusTwoPE (.pe expressions) :=
+    LineDeterminedAt footprint firstPE (.pe expressions) :=
   lineDeterminedAt_of_frame footprint (.pe expressions)
     (fun state next step => pe_inert_step_peRegisters_frame expressions state next all step)
-    plusTwoPE
+    firstPE
 
 /-- The empty `.pe` line is inert, hence determined. -/
 theorem pe_nil_lineDeterminedAt (footprint : InstructionLine → State → Set WordRef) :
-    LineDeterminedAt footprint plusTwoPE (.pe []) :=
+    LineDeterminedAt footprint firstPE (.pe []) :=
   pe_inert_lineDeterminedAt footprint []
     (by intro expression member; simp at member)
 
@@ -165,8 +155,8 @@ abbrev writeDetStore : ParsedMatrixReadStore := fun _ _ _ _ => 0
 
 /-- Preparation control of the observed PE at the all-zero state. -/
 abbrev writeDetControl : ParsedMaskExecutionControl :=
-  { directive := welcomeMaskDirective
-    context := ParsedIntegerContext.ofLinearIndex plusTwoPE
+  { directive := defaultMaskDirective
+    context := ParsedIntegerContext.ofLinearIndex firstPE
     elapsedWords := 0 }
 
 /-- The masked constant producer: `imm 7` into an `LM1` `.long` destination with
@@ -339,18 +329,13 @@ theorem not_lineDeterminedAt_of_stepResults_ne
   exact different (commitParsedMaskedWrites_wordValue_congr_of_all
     (s.peRegisters pe) (s'.peRegisters pe) agree writes w)
 
-/-! ## 5. The concrete masked line refutes the residual
+/-! ## 5. The witness line's pinned commit
 
 The two states below are the all-zero simulator state with the two witness
-register files pushed to every PE.  They agree on every bank word (§3).  The
-only remaining premise is that the witness line steps successfully in both
-states; that premise is isolated as
-`WriteDeterminationCounterexampleSteps`.
-
-Given the two steps, the executor's PE-0 commit list is pinned by
-`executeIntegerProducerLineAtPEs_zero_commit_list` to the witness preparation of
-§3, the two committed words differ (`writeDetCommit_wordValue_ne`), and the
-bridge of §4 concludes. -/
+register files pushed to every PE.  They agree on every bank word (§3).  When
+the witness line steps successfully, the executor's PE-0 commit list is pinned
+by `executeIntegerProducerLineAtPEs_zero_commit_list` to the witness
+preparation of §3. -/
 
 /-- The all-zero simulator state with one register file on every PE. -/
 def writeDetState (files : IntegerRegisterFiles) : State :=
@@ -360,13 +345,13 @@ theorem writeDetState_peRegisters (files : IntegerRegisterFiles) (pe : PEId) :
     (writeDetState files).peRegisters pe = files := rfl
 
 theorem writeDetState_maskDirective (files : IntegerRegisterFiles) :
-    (writeDetState files).maskDirective = welcomeMaskDirective := rfl
+    (writeDetState files).maskDirective = defaultMaskDirective := rfl
 
 theorem writeDetState_matrixStore (files : IntegerRegisterFiles) :
     (writeDetState files).matrixRegisters
-        (ParsedIntegerContext.ofLinearIndex plusTwoPE).group
-        (ParsedIntegerContext.ofLinearIndex plusTwoPE).l2b
-        (ParsedIntegerContext.ofLinearIndex plusTwoPE).l1b = writeDetStore := rfl
+        (ParsedIntegerContext.ofLinearIndex firstPE).group
+        (ParsedIntegerContext.ofLinearIndex firstPE).l2b
+        (ParsedIntegerContext.ofLinearIndex firstPE).l1b = writeDetStore := rfl
 
 theorem writeDetState_context (files : IntegerRegisterFiles) (pe : PEId) :
     (writeDetState files).peContext pe = ParsedIntegerContext.ofLinearIndex pe := rfl
@@ -375,7 +360,7 @@ theorem writeDetState_clock (files : IntegerRegisterFiles) :
     (writeDetState files).hazardClock = 0 := rfl
 
 theorem writeDetState_forwardingSlots (files : IntegerRegisterFiles) :
-    stateForwardingSlots (writeDetState files) plusTwoPE = writeDetSlots := by
+    stateForwardingSlots (writeDetState files) firstPE = writeDetSlots := by
   funext unit cycle
   simp [stateForwardingSlots, writeDetState, rustSimulatorInitialState, writeDetSlots]
 
@@ -405,10 +390,10 @@ theorem writeDetMaskedLine_stageInput :
 theorem writeDetState_control (files : IntegerRegisterFiles) :
     ({ directive := (writeDetState files).maskDirective
        context :=
-         { ParsedIntegerContext.ofLinearIndex welcomePE with
-           bar0 := ((writeDetState files).peContext welcomePE).bar0
-           bar1 := ((writeDetState files).peContext welcomePE).bar1
-           tWord := ((writeDetState files).peContext welcomePE).tWord }
+         { ParsedIntegerContext.ofLinearIndex firstPE with
+           bar0 := ((writeDetState files).peContext firstPE).bar0
+           bar1 := ((writeDetState files).peContext firstPE).bar1
+           tWord := ((writeDetState files).peContext firstPE).tWord }
        elapsedWords := (writeDetState files).hazardClock } : ParsedMaskExecutionControl) =
       writeDetControl := rfl
 
@@ -417,7 +402,7 @@ step of the witness line at `writeDetState files`, the observed PE's register
 file is the commit of the executor's own witness preparation list on `files`. -/
 theorem writeDetMasked_step_commit (files : IntegerRegisterFiles) (next : State)
     (step : StepTo writeDetMaskedLine (writeDetState files) next) :
-    next.peRegisters plusTwoPE =
+    next.peRegisters firstPE =
       commitParsedMaskedWrites files (writeDetWrites files) := by
   have executed := stepTo_pe [writeDetMaskedNExpr] (writeDetState files) next step
   have accepted := executeIntegerProducerInstructionLine_accepted_of_ok
@@ -427,112 +412,33 @@ theorem writeDetMasked_step_commit (files : IntegerRegisterFiles) (next : State)
     executeIntegerProducerInstructionLine_pe_plainIntegerALU_exists
       [writeDetMaskedNExpr] (writeDetState files) next accepted plain executed
   rw [writeDetMaskedLine_filter] at walk
-  obtain ⟨split, absent⟩ := plusTwoFinRange_split
+  obtain ⟨split, absent⟩ := finRange4096_split_firstPE
   rw [split] at walk
   obtain ⟨prepared, prepEq, committed⟩ :=
     executeIntegerProducerLineAtPEs_zero_commit_list [writeDetMaskedExpr]
       ((List.finRange 4095).map Fin.succ) (writeDetState files) nextPEs absent
       writeDetMaskedLine_floatEmpty walk
   rw [writeDetMaskedLine_stageInput,
-    show (writeDetState files).peRegisters welcomePE = files from rfl,
+    show (writeDetState files).peRegisters firstPE = files from rfl,
     writeDetState_forwardingSlots, writeDetState_matrixStore, writeDetState_control] at prepEq
   have preparedEq : prepared.1 = writeDetWrites files := by
     unfold writeDetWrites
     rw [prepEq]
   rw [nextEq]
-  change nextPEs.peRegisters welcomePE = commitParsedMaskedWrites files (writeDetWrites files)
+  change nextPEs.peRegisters firstPE = commitParsedMaskedWrites files (writeDetWrites files)
   rw [committed, preparedEq]
   rfl
 
-/-- **The only unproved premise.**  The witness masked line steps successfully
-in both bank-word-identical states.  This is an executor-existence fact: the
-producer has no sources, the mask selectors resolve totally
-(`resolveParsedMaskSelection?_always_resolves`), and the destination is a direct
-`LM1` `.long` window, so both walks are expected to `.ok`.  It is stated, not
-assumed inside a theorem that claims to be unconditional. -/
-def WriteDeterminationCounterexampleSteps : Prop :=
-  ∃ next next' : State,
-    StepTo writeDetMaskedLine (writeDetState writeDetFilesA) next ∧
-      StepTo writeDetMaskedLine (writeDetState writeDetFilesB) next'
+/-! ## 6. Summary
 
-/-- **No bank-word footprint whatsoever determines the witness line.**  The two
-states agree on every `WordRef` (`writeDetFiles_agree`), so they satisfy the
-agreement hypothesis of `LineDeterminedAt` for *any* footprint; the pinned
-commits of §5 differ at `LM1` word `0` (`writeDetCommit_wordValue_ne`), so no
-common write list exists.  In particular, no extension of `plusTwoLineFootprint`
-inside `Set WordRef` can repair the contract. -/
-theorem no_footprint_determines_witness_line
-    (steps : WriteDeterminationCounterexampleSteps) :
-    ∀ footprint : InstructionLine → State → Set WordRef,
-      ¬ LineDeterminedAt footprint plusTwoPE writeDetMaskedLine := by
-  obtain ⟨next, next', step, step'⟩ := steps
-  intro footprint
-  have agree : ∀ v : WordRef,
-      wordValue ((writeDetState writeDetFilesA).peRegisters plusTwoPE) v =
-        wordValue ((writeDetState writeDetFilesB).peRegisters plusTwoPE) v :=
-    fun v => writeDetFiles_agree v (Set.mem_univ v)
-  have different : wordValue (next.peRegisters plusTwoPE)
-        ⟨.lm1, ⟨0, by decide⟩⟩ ≠
-      wordValue (next'.peRegisters plusTwoPE) ⟨.lm1, ⟨0, by decide⟩⟩ := by
-    rw [writeDetMasked_step_commit writeDetFilesA next step,
-      writeDetMasked_step_commit writeDetFilesB next' step']
-    exact writeDetCommit_wordValue_ne
-  exact not_lineDeterminedAt_of_stepResults_ne footprint writeDetMaskedLine
-    plusTwoPE (writeDetState writeDetFilesA) (writeDetState writeDetFilesB) next next'
-    ⟨.lm1, ⟨0, by decide⟩⟩ agree step step' different
-
-/-- **`PlusTwoWriteDetermination` fails once the witness line steps twice.** -/
-theorem not_plusTwoWriteDetermination_of_counterexampleSteps
-    (steps : WriteDeterminationCounterexampleSteps) :
-    ¬ PlusTwoWriteDetermination :=
-  fun determination =>
-    no_footprint_determines_witness_line steps plusTwoLineFootprint
-      (determination writeDetMaskedLine)
-
-
-/-! ## 6. What is discharged, and the exact residual
-
-**Discharged here, without hypotheses.**
-
-* Every `nop` line (`nop_lineDeterminedAt`) and every `mv` line
-  (`mv_lineDeterminedAt`) satisfies `LineDeterminedAt` at *any* footprint; both
-  leave the PE register files untouched.
-* Every `.pe` line whose rows are all inert (`pe_inert_lineDeterminedAt`), and
-  in particular the empty `.pe` line (`pe_nil_lineDeterminedAt`), satisfies
+* Every `nop` line (`nop_lineDeterminedAt`), every `mv` line
+  (`mv_lineDeterminedAt`) and every `.pe` line whose rows are all inert
+  (`pe_inert_lineDeterminedAt`, `pe_nil_lineDeterminedAt`) satisfies
   `LineDeterminedAt` at any footprint.
-
-**Refuted.**
-
-* `PlusTwoWriteDetermination` is not a theorem for general `.pe` lines.  The
-  blocked channel is the OPE **mask-register file**
-  (`IntegerRegisterFiles.maskRegisters`): §3 exhibits two register files that
-  agree on every `WordRef` yet prepare different write lists and commit
-  different words.  `WordRef` has no mask-register bank, so **no** extension of
-  `plusTwoLineFootprint` inside `Set WordRef` can cover this channel.
-  The same gap arises for the other non-bank channels of the `.pe` step:
-  * the forwarding slots (`stateForwardingSlots`, read by `.forward` sources),
-  * the matrix store (`state.matrixRegisters`, read by `.matrixRead` rows),
-  * the mask directive (`state.maskDirective`, the multiline selection of
-    unmasked destinations),
-  * the BAR/T context (`state.peContext`, used in address lowering), and
-  * the hazard clock (`state.hazardClock`, used for mask-cycle selection),
-  each of which is a `State` field outside `peRegisters` and outside `WordRef`,
-  so none of them can be named by a richer `Set WordRef`-valued footprint.
-
-**The exact remaining premise for a full refutation.**
-
-`WriteDeterminationCounterexampleSteps`: the witness masked line must take one
-successful step at each of the two witness states.  This is not a semantic gap
-— the executor's mask resolvers are total and the producer has no source
-operands — but it is an executor-existence fact of the same weight as the
-`4096`-PE walk obligations the rest of the project states as `Prop`s.  Given it,
-`not_plusTwoWriteDetermination_of_counterexampleSteps` proves
-`¬ PlusTwoWriteDetermination` in full.
-
-**Consequence for the kernel.**  A channel-aware contract is required, e.g. one
-that additionally assumes equality of `maskRegisters`, `stateForwardingSlots`,
-the matrix store, `maskDirective`, `peContext` and `hazardClock` between the two
-states.  `plusTwo_output_forces_footprint_meets` remains valid for such a
-contract but cannot be re-derived from `plusTwoLineFootprint` alone. -/
+* For general `.pe` lines the bank-word contract fails: the OPE mask-register
+  file (`IntegerRegisterFiles.maskRegisters`), the forwarding slots, the matrix
+  store, the mask directive, the BAR/T context and the hazard clock are read
+  by the step but are not `WordRef`s, so no `Set WordRef` footprint can name
+  them.  `InputDependenceChannels.lean` adds them as explicit channels. -/
 
 end ProofsLean.MNCore

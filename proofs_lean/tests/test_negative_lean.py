@@ -1,4 +1,4 @@
-"""The kernel must reject arithmetic masquerading as optimality and missing ISA coverage."""
+"""The kernel must reject claims that contradict the semantic model or its reference evidence."""
 import shutil
 import subprocess
 import tempfile
@@ -15,9 +15,7 @@ class NegativeKernelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "Preflight.lean"
             source.write_text("import ProofsLean\n"
-                              "#check ProofsLean.FiniteExample.two_lines_optimal\n"
-                              "#check ProofsLean.FiniteExample.fill_correct_on_one_case\n"
-                              "#check ProofsLean.FiniteExample.missing_cannot_be_sealed\n"
+                              "#check ProofsLean.MNCore.partialMachine_not_complete\n"
                               "#check ProofsLean.MNCore.UntypedALU.unresolved_rotation_is_unknown\n"
                               "#check ProofsLean.MNCore.UntypedALU.reference_differs_from_manual_when_lsb_nonzero\n"
                               "#check ProofsLean.MNCore.PEMemory.address_aligned\n"
@@ -35,7 +33,7 @@ class NegativeKernelTests(unittest.TestCase):
     def reject(self, body):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "Negative.lean"
-            source.write_text("import ProofsLean\nopen ProofsLean ProofsLean.FiniteExample\n" + body)
+            source.write_text("import ProofsLean\nopen ProofsLean\n" + body)
             result = subprocess.run([self.lake, "env", "lean", str(source)], cwd=ROOT,
                                     capture_output=True, text=True, timeout=60)
             self.assertNotEqual(result.returncode, 0, "invalid proof unexpectedly accepted")
@@ -45,17 +43,9 @@ class NegativeKernelTests(unittest.TestCase):
             self.assertNotIn("Unknown constant", result.stdout + result.stderr)
             self.assertNotIn("object file", result.stdout + result.stderr)
 
-    def test_arithmetic_equality_does_not_prove_lower_bound(self):
-        self.reject("example : LowerBound machine problem 3 := by\n  exact (rfl : 3 = 3)\n")
-
-    def test_omitting_an_instruction_does_not_prove_coverage(self):
-        self.reject("example : ∀ line : machine.Line, line ∈ [Line.flipLeft, Line.flipRight] := by\n  intro line\n  cases line <;> decide\n")
-
-    def test_testcase_proof_cannot_be_relabelled_general(self):
-        self.reject("example : Correct machine problem [Line.fillTrue] := fill_correct_on_one_case\n")
-
     def test_unknown_semantics_cannot_be_sealed_as_complete(self):
-        self.reject("example : missingSemantics.Complete := by\n  intro line state h\n  cases h\n")
+        self.reject("example : ProofsLean.MNCore.partialMachine.Complete := by\n"
+                    "  intro line state h\n  cases h\n")
 
     def test_reference_profile_cannot_resolve_unqualified_rotation(self):
         self.reject("open ProofsLean.MNCore.UntypedALU\n"
@@ -98,7 +88,10 @@ class NegativeKernelTests(unittest.TestCase):
                     "example (old : Slots) : advance old (.issue false (fun _ => none)) =\n"
                     "  .ok (fun _ _ => .poison) := by rfl\n")
 
-    def test_encoded_profile_cannot_resolve_vsm_model(self):
+    def test_reference_profile_cannot_resolve_the_sound_abstraction(self):
+        # The observed reference profile (absent matrix-read output is zero,
+        # absent L1-to-PE output is retained) must not be passed off as the
+        # generic abstraction, which leaves both producer states unknown.
         self.reject("open ProofsLean.MNCore.Forwarding\n"
-                    "example (old : Slots) : advanceReference old (.issue false (fun _ => none)) =\n"
-                    "  advanceEncodedReference old (.issue false (fun _ => none)) := by rfl\n")
+                    "example (old : Slots) : advance old (.issue false (fun _ => none)) =\n"
+                    "  advanceReference old (.issue false (fun _ => none)) := by rfl\n")

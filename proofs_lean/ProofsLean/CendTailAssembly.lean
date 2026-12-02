@@ -315,7 +315,7 @@ theorem executeIntegerProducerLineAtPEs_cendLine2_walk_ready
           executeIntegerProducerLineAtPEs
             [cendIbslExpr.normalize.toParsed, cendFmaExpr.normalize.toParsed]
             rest middle := by
-        conv_lhs => unfold executeIntegerProducerLineAtPEs
+        conv => lhs; unfold executeIntegerProducerLineAtPEs
         rw [headExecuted]
       rw [unfoldEq]
       exact tailExecuted

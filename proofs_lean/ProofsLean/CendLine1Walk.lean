@@ -91,13 +91,13 @@ theorem writeRegisterBankMasked_lm0_of_ne (files : IntegerRegisterFiles)
 
 /-- One commit step leaves LM0 untouched when the write has no mask update and
 never targets LM0. -/
-theorem welcomeCommitStep_lm0_preserves (files : IntegerRegisterFiles)
+theorem parsedMaskedCommitStep_lm0_preserves (files : IntegerRegisterFiles)
     (write : PreparedParsedMaskedWrite)
     (noMask : write.maskUpdate = none)
     (notLm0 : ∀ destination : PEMemory.DirectMemoryAccess,
       write.destination = some destination → destination.bank ≠ .lm0) :
-    (welcomeCommitStep files write).lm0 = files.lm0 := by
-  unfold welcomeCommitStep
+    (parsedMaskedCommitStep files write).lm0 = files.lm0 := by
+  unfold parsedMaskedCommitStep
   rw [noMask]
   simp only
   cases hdest : write.destination with
@@ -124,8 +124,8 @@ theorem commitParsedMaskedWrites_lm0_preserves (files : IntegerRegisterFiles)
           ∀ destination : PEMemory.DirectMemoryAccess,
             item.destination = some destination → destination.bank ≠ .lm0 :=
         fun item mem => keeps item (List.mem_cons_of_mem write mem)
-      exact (ih (welcomeCommitStep files write) hrest).trans
-        (welcomeCommitStep_lm0_preserves files write hwrite.1 hwrite.2)
+      exact (ih (parsedMaskedCommitStep files write) hrest).trans
+        (parsedMaskedCommitStep_lm0_preserves files write hwrite.1 hwrite.2)
 
 /-- A `cendImmWrite` targets the GRF0 word `cycle` and has no mask update. -/
 theorem cendImmWrite_keeps (cycle : Fin 4) :
@@ -162,9 +162,14 @@ theorem cendImmWrites_keeps (write : PreparedParsedMaskedWrite) (mem : write ∈
       write = cendImmWrite 3 ∨ write = cendImmALUWrite := by
     simpa [cendImmWrites, cendImmALUWrite] using mem
   rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  exacts [cendImmWrite_keeps 0, cendImmALUWrite_keeps, cendImmWrite_keeps 1,
-    cendImmALUWrite_keeps, cendImmWrite_keeps 2, cendImmALUWrite_keeps,
-    cendImmWrite_keeps 3, cendImmALUWrite_keeps]
+  · exact cendImmWrite_keeps 0
+  · exact cendImmALUWrite_keeps
+  · exact cendImmWrite_keeps 1
+  · exact cendImmALUWrite_keeps
+  · exact cendImmWrite_keeps 2
+  · exact cendImmALUWrite_keeps
+  · exact cendImmWrite_keeps 3
+  · exact cendImmALUWrite_keeps
 
 /-- **Line 1 preserves LM0 at every PE.** -/
 theorem cendLine1Files_lm0 (input : BitVec 64) :
@@ -310,7 +315,7 @@ theorem executeIntegerProducerLineAtPEs_cendLine1_walk
       have unfoldEq : executeIntegerProducerLineAtPEs [cendImmExpr.normalize.toParsed]
           (pe :: rest) state =
           executeIntegerProducerLineAtPEs [cendImmExpr.normalize.toParsed] rest middle := by
-        conv_lhs => unfold executeIntegerProducerLineAtPEs
+        conv => lhs; unfold executeIntegerProducerLineAtPEs
         rw [headExecuted]
       rw [unfoldEq]
       exact tailExecuted

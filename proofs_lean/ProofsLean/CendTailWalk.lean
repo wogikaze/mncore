@@ -25,7 +25,6 @@ open PEMemory
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 10000
 set_option linter.unusedSimpArgs false
-set_option linter.unusedTactic false
 
 /-! ## 1. `sbsl`: the operand lowering -/
 
@@ -738,7 +737,7 @@ theorem executeIntegerProducerLineAtPEs_cendLine1_walk_slots
       have unfoldEq : executeIntegerProducerLineAtPEs [cendImmExpr.normalize.toParsed]
           (pe :: rest) state =
           executeIntegerProducerLineAtPEs [cendImmExpr.normalize.toParsed] rest middle := by
-        conv_lhs => unfold executeIntegerProducerLineAtPEs
+        conv => lhs; unfold executeIntegerProducerLineAtPEs
         rw [headExecuted]
       rw [unfoldEq]
       exact tailExecuted
@@ -890,9 +889,9 @@ def cendSbslMemoryState (stateFiles files : IntegerRegisterFiles)
 theorem cendSbslCommitStep (stateFiles files : IntegerRegisterFiles)
     (control : ParsedMaskExecutionControl) (cycle : Fin 4)
     (selEq : cendSbslSelection files control cycle = ⟨BitVec.allOnes 4, true⟩) :
-    welcomeCommitStep stateFiles (cendSbslWrite files control cycle) =
+    parsedMaskedCommitStep stateFiles (cendSbslWrite files control cycle) =
       { stateFiles with lm1 := cendSbslMemoryState stateFiles files control cycle } := by
-  unfold welcomeCommitStep cendSbslMemoryState
+  unfold parsedMaskedCommitStep cendSbslMemoryState
   simp only [cendSbslWrite_maskUpdate, cendSbslWrite]
   unfold writeDirectAccessMasked writeRegisterBankMasked
   rw [selEq]
@@ -1246,7 +1245,7 @@ theorem cendLine2_walk_head (input : BitVec 64) (s1 afterTwoPEs : State)
       [cendIbslExpr.normalize.toParsed, cendFmaExpr.normalize.toParsed]
       ((List.finRange 4095).map Fin.succ) headNext = .ok afterTwoPEs := by
     have h := walk
-    rw [finRange4096_eq_welcomePE_cons] at h
+    rw [finRange4096_eq_firstPE_cons] at h
     change (match executeIntegerProducerLineAtPE
         [cendIbslExpr.normalize.toParsed, cendFmaExpr.normalize.toParsed] next cendPE with
       | StepResult.failure => StepResult.failure
@@ -1260,7 +1259,7 @@ theorem cendLine2_walk_head (input : BitVec 64) (s1 afterTwoPEs : State)
   have frame := executeIntegerProducerLineAtPEs_peFields_of_not_mem
     [cendIbslExpr.normalize.toParsed, cendFmaExpr.normalize.toParsed]
     ((List.finRange 4095).map Fin.succ) headNext afterTwoPEs cendPE
-    welcomePE_not_mem_finRange4095_map_succ tailWalk
+    firstPE_not_mem_finRange4095_map_succ tailWalk
   refine ⟨headNext, headPE, frame.1, frame.2.2.2, ?_⟩
   funext unit cycle
   rw [stateForwardingSlots, stateForwardingSlots, frame.2.2.1, frame.2.1]
@@ -1378,7 +1377,7 @@ theorem cendLine3_walk_head (afterTwo afterThreePEs : State)
   have tailWalk : executeIntegerProducerLineAtPEs [cendSbslExpr.normalize.toParsed]
       ((List.finRange 4095).map Fin.succ) headNext = .ok afterThreePEs := by
     have h := walk
-    rw [finRange4096_eq_welcomePE_cons] at h
+    rw [finRange4096_eq_firstPE_cons] at h
     change (match executeIntegerProducerLineAtPE [cendSbslExpr.normalize.toParsed]
         afterTwo cendPE with
       | StepResult.failure => StepResult.failure
@@ -1390,7 +1389,7 @@ theorem cendLine3_walk_head (afterTwo afterThreePEs : State)
     exact h
   have frame := executeIntegerProducerLineAtPEs_peFields_of_not_mem
     [cendSbslExpr.normalize.toParsed] ((List.finRange 4095).map Fin.succ) headNext
-    afterThreePEs cendPE welcomePE_not_mem_finRange4095_map_succ tailWalk
+    afterThreePEs cendPE firstPE_not_mem_finRange4095_map_succ tailWalk
   exact ⟨headNext, headPE, frame.1, headLm1⟩
 
 

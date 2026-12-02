@@ -1,42 +1,20 @@
 import ProofsLean.WriteDetermination
 
-/-! # Channel-aware input dependence for the PE-memory floor arguments
+/-! # The channel-aware non-interference contract
 
-`ProofsLean/WriteDetermination.lean` machine-checks that the bank-word contract of
-`ProofsLean/InputDependence.lean`,
-
-```
-PlusTwoWriteDetermination := ∀ line, LineDeterminedAt plusTwoLineFootprint plusTwoPE line
-```
-
-is **false** as stated: the committed write list of a `.pe` line depends on state
-channels that are not `WordRef`s (the OPE mask-register file, the forwarding
-slots, the matrix register store, the mask directive, the BAR/T context and the
-hazard clock), and `wordValue` projects only the five bank words.
-
-This module builds the **channel-aware** replacement and re-derives the whole
-program chain for it.
+`WriteDetermination.lean` shows that agreement on PE register words alone does
+not determine a `.pe` line's committed writes: the step also reads state
+channels that are not `WordRef`s.  This module adds those channels and
+re-derives the program chain.
 
 ## 1. The channels
 
 `stateChannels pe s` collects the six non-bank channels a `.pe` step at PE `pe`
-reads:
-
-* `stateForwardingSlots s pe` — the per-PE forwarding slots (payloads masked by
-  their validity bits, exactly what every source read consults);
-* `(s.peRegisters pe).maskRegisters` — the PE's OPE/OMR mask-register file;
-* the matrix register bank at the three coordinates
-  `(ParsedIntegerContext.ofLinearIndex pe).group/l2b/l1b` that the PE's
-  `matrixRead` rows address;
-* `s.maskDirective` — the current multiline mask selection;
-* `s.peContext pe` — the BAR/T address-lowering context;
-* `s.hazardClock` — the scored issue clock.
-
-`ChanAgree pe s s'` is equality of that whole tuple.  It implies equality of the
-bank-word-free data every executor read at `pe` consults, so the mask-register
-witness of `WriteDetermination.lean` §3 (`writeDetFilesA` vs `writeDetFilesB`) is
-**rejected** by the new hypothesis (`writeDetChan_disagree`), which is exactly
-what a repaired contract has to do.
+reads: the forwarding slots (`stateForwardingSlots s pe`, payloads masked by
+their validity bits), the PE's OPE/OMR mask-register file, the matrix register
+bank at the PE's coordinates, the mask directive, the BAR/T context
+(`s.peContext pe`) and the hazard clock.  `ChanAgree pe s s'` is equality of
+that tuple.
 
 ## 2. The contract
 
@@ -50,67 +28,33 @@ LineDeterminedAtChan footprint pe line :=
       ChanAgree pe next next'
 ```
 
-The bank-word part is the old hypothesis; the `ChanAgree` part is the channel
-the footprint cannot name.  The **conclusion** additionally records that the two
-runs still agree on the channels: without that the contract could not be used
-for the *next* line of the program, whose own step reads the channels the
-current line has just updated.
+The conclusion also records channel agreement after the step, so the contract
+composes line by line.
 
-## 3. The chain (§3)
+## 3. The program chain (§3)
 
-`execute_agreeOutside_of_determined_chan` re-proves the lock-step induction for
-the new contract (agreement on `Dᶜ` **and** on the channels is preserved by every
-line), and `exists_footprint_meets_of_output_ne_chan` is the contrapositive: a
-different output word forces some line's footprint to meet `D`.
+`execute_agreeOutside_of_determined_chan`: if every line satisfies the contract
+and no footprint meets the difference set `D`, two runs of the same program on
+`valueMachine` from states that agree outside `D` and on the channels end
+agreeing outside `D` and on the channels.
+`exists_footprint_meets_of_output_ne_chan` is the contrapositive.
 
-## 4. The `2.plus-two` application (§4)
+## 4. Per-line obligations (§5–§9)
 
-`plusTwo_output_forces_footprint_meets_chan` and
-`plusTwo_not_correct_of_footprint_avoids_chan` re-derive the input-parametric
-reduction at the new contract.  The plus-two initial states agree on every
-channel (`plusTwoInitialState_chanAgree`) because they differ only in `LM0`.
+* `.nop` (`nop_lineDeterminedAtChan`) and `.mv` (`mv_lineDeterminedAtChan`)
+  are discharged; inert `.pe` lines commit `[]` at every PE
+  (`inert_pe_commitsWrites_nil`) and are discharged given the channel frame.
+* plain-ALU `.pe` lines are reduced
+  (`plain_pe_lineDeterminedAtChan_of_prepared`) to two executor facts:
+  `PEPreparedListCongruent` (the prepared list is a function of the channels
+  plus the footprint words) and `PEChannelFrame` (the successors still agree on
+  the channels).  `ChannelResiduals.lean` and `ALUReadSetBound.lean` discharge
+  both for `.alu` rows at the concrete footprint `lineReadFootprint`.
+* §7: the bank-word witness of `WriteDetermination.lean` disagrees on the
+  mask-register channel (`writeDetCounterexample_not_chanAgree`), so it is not a
+  counterexample to the channel-aware contract.
 
-## 5. Per-line obligations (§5-§9)
-
-* `.nop` — **discharged** (`nop_lineDeterminedAtChan`): the only channel it moves
-  is the hazard clock, by the line's own cost (`nop_step_channels`).
-* `.mv` — **discharged** (`mv_lineDeterminedAtChan`): it stages block-memory
-  writes and advances the clock; no channel at the observed PE changes except the
-  clock (`mv_step_channels`, `executeParsedMvMemory_channels`).
-* inert `.pe` (`.noforward`, non-pending `.wait`, shared-block `.l1bm`) — the
-  **write-list half is discharged** (`inert_pe_commitsWrites_nil`: the commit is
-  `[]` at every PE), leaving only the channel frame
-  (`inert_pe_lineDeterminedAtChan_of_frame`).
-* plain-ALU `.pe` — **reduced** (`plain_pe_lineDeterminedAtChan_of_prepared`) to
-  the executor's own prepared write list.  The proof performs the whole executor
-  bridge (`executeIntegerProducerInstructionLine_pe_plainIntegerALU_exists` for
-  the `4096`-PE walk and the `next`-state shape,
-  `executeIntegerProducerLineAtPEs_prepared` to pin the observed PE's file to the
-  commit of its own `welcomeIntegerPrep` list).  The two residuals it names are
-  exactly the executor obligations left:
-
-  * `PEPreparedListCongruent footprint expressions` — the prepared write list is
-    a function of the channels plus the footprint words.  This is
-    `prepareParsedMaskedWriteWithForwarding_congr_of_agree` lifted over four
-    cycles, the expression list and the family dispatch of
-    `prepareParsedIntegerMatrixReadLineCycles`;
-  * `PEChannelFrame pe line` — the two successor states still agree on the
-    channels.  It is discharged for `nop`, `mv` (`nop_channelFrame`,
-    `mv_channelFrame`); for `.pe` it is the walk's frame obligation.
-
-  Neither residual is an axiom: both are hypotheses of a conditional theorem, and
-  both are true for any footprint that covers the preparation's read regions.
-
-## 6. The old counterexample is excluded (§7, §9, §6)
-
-`writeDetCounterexample_not_chanAgree` proves the two witness states of
-`WriteDetermination.lean` §3 — which agree on *every* `WordRef` — **disagree**
-on the mask-register channel, so the new hypothesis rejects them
-(`writeDetCounterexample_excluded`).  `writeDetMaskedLine_lineDeterminedAtChan_of_prepared`
-applies the plain-ALU reduction to that very line.
-
-No `sorry`, no `admit`, no `native_decide`, no new axioms, no existing module is
-edited. -/
+No `sorry`, no `admit`, no `native_decide`, no new axioms. -/
 
 namespace ProofsLean.MNCore
 
@@ -198,7 +142,6 @@ theorem chanAgree_symm {pe : PEId} {s s' : State} (h : ChanAgree pe s s') :
 
 theorem chanAgree_trans {pe : PEId} {s s' s'' : State}
     (h : ChanAgree pe s s') (h' : ChanAgree pe s' s'') : ChanAgree pe s s'' := h.trans h'
-
 
 /-! ### Simp lemmas for channel-preserving state updates -/
 
@@ -301,8 +244,8 @@ theorem execute_agreeOutside_of_determined_chan
     (s0 s0' : State) (hInit : FilesAgreeOn Dᶜ (s0.peRegisters pe) (s0'.peRegisters pe))
     (hChan : ChanAgree pe s0 s0')
     (final final' : State)
-    (run : ProofsLean.execute plusTwoSealedMachine program s0 = some final)
-    (run' : ProofsLean.execute plusTwoSealedMachine program s0' = some final') :
+    (run : ProofsLean.execute valueMachine program s0 = some final)
+    (run' : ProofsLean.execute valueMachine program s0' = some final') :
     FilesAgreeOn Dᶜ (final.peRegisters pe) (final'.peRegisters pe) ∧
       ChanAgree pe final final' := by
   induction program generalizing s0 s0' with
@@ -314,12 +257,12 @@ theorem execute_agreeOutside_of_determined_chan
       exact ⟨hInit, hChan⟩
   | cons line rest ih =>
       rw [ProofsLean.execute.eq_2] at run run'
-      cases hstep : plusTwoSealedMachine.step line s0 with
+      cases hstep : valueMachine.step line s0 with
       | none => rw [hstep] at run; simp at run
       | some middle =>
           rw [hstep] at run
           simp only [Option.bind_some] at run
-          cases hstep' : plusTwoSealedMachine.step line s0' with
+          cases hstep' : valueMachine.step line s0' with
           | none => rw [hstep'] at run'; simp at run'
           | some middle' =>
               rw [hstep'] at run'
@@ -350,144 +293,22 @@ theorem exists_footprint_meets_of_output_ne_chan
     (s0 s0' : State) (hInit : FilesAgreeOn Dᶜ (s0.peRegisters pe) (s0'.peRegisters pe))
     (hChan : ChanAgree pe s0 s0')
     (final final' : State)
-    (run : ProofsLean.execute plusTwoSealedMachine program s0 = some final)
-    (run' : ProofsLean.execute plusTwoSealedMachine program s0' = some final')
+    (run : ProofsLean.execute valueMachine program s0 = some final)
+    (run' : ProofsLean.execute valueMachine program s0' = some final')
     (w : WordRef) (hw : w ∉ D)
     (different : wordValue (final.peRegisters pe) w ≠
       wordValue (final'.peRegisters pe) w) :
     ∃ line ∈ program, ∃ s s' : State, ∃ v : WordRef,
       v ∈ D ∧ (v ∈ footprint line s ∨ v ∈ footprint line s') := by
-  by_contra none
+  refine Classical.byContradiction fun none => ?_
   have avoids : ∀ line ∈ program, ∀ s s' : State,
       footprint line s ∪ footprint line s' ⊆ Dᶜ := by
     intro line mem s s' v hv
-    by_contra outside
+    refine Classical.byContradiction fun outside => ?_
     exact none ⟨line, mem, s, s', v, by simpa using outside, hv⟩
   obtain ⟨bank, chan⟩ := execute_agreeOutside_of_determined_chan footprint program pe D
     determined avoids s0 s0' hInit hChan final final' run run'
   exact different (bank w hw)
-
-
-/-! ## 4. The `2.plus-two` application at the channel-aware contract
-
-The two initial states of `2.plus-two` differ only in `LM0`, so they agree on
-every non-bank channel.  The whole input-parametric reduction therefore carries
-over unchanged: a correct program must contain, for every `j`, a line whose read
-footprint (bank words) meets the LM0 word of input `j`. -/
-
-/-- **The plus-two initial states agree on every channel.**  They differ only in
-the `LM0` bank of `peRegisters`, which no channel projects. -/
-theorem plusTwoInitialState_chanAgree (input input' : PlusTwoWords) (pe : PEId) :
-    ChanAgree pe (plusTwoInitialState input) (plusTwoInitialState input') := by
-  show stateChannels pe (plusTwoInitialState input) =
-    stateChannels pe (plusTwoInitialState input')
-  unfold stateChannels plusTwoInitialState plusTwoInitialPERegisters
-    rustSimulatorInitialState stateForwardingSlots
-  rfl
-
-/-- **The chain instantiated at `2.plus-two`.**  If every line of a program is
-channel-aware write-determined on a footprint that avoids the input word of `j`,
-then two inputs differing only at `j` produce the same PE-0 register words (and
-still agree on the channels). -/
-theorem plusTwo_execute_agreeOutside_chan
-    (footprint : InstructionLine → State → Set WordRef)
-    (program : List InstructionLine) (j : Fin 20)
-    (determined : ∀ line ∈ program, LineDeterminedAtChan footprint plusTwoPE line)
-    (avoids : ∀ line ∈ program, ∀ s s' : State,
-      footprint line s ∪ footprint line s' ⊆ ({plusTwoInputWord j} : Set WordRef)ᶜ)
-    (input input' : PlusTwoWords) (agree : ∀ k, k ≠ j → input k = input' k)
-    (final final' : State)
-    (run : ProofsLean.execute plusTwoSealedMachine program
-      (plusTwoSpec.initial input) = some final)
-    (run' : ProofsLean.execute plusTwoSealedMachine program
-      (plusTwoSpec.initial input') = some final') :
-    FilesAgreeOn ({plusTwoInputWord j} : Set WordRef)ᶜ
-      (final.peRegisters plusTwoPE) (final'.peRegisters plusTwoPE) ∧
-      ChanAgree plusTwoPE final final' :=
-  execute_agreeOutside_of_determined_chan footprint program plusTwoPE
-    ({plusTwoInputWord j} : Set WordRef) determined avoids
-    (plusTwoSpec.initial input) (plusTwoSpec.initial input')
-    (plusTwoInitialPERegisters_agree_outside input input' j agree)
-    (by
-      rw [plusTwoSpec_initial, plusTwoSpec_initial]
-      exact plusTwoInitialState_chanAgree input input' plusTwoPE)
-    final final' run run'
-
-/-- **The headline reduction at the channel-aware contract.**  A correct
-`2.plus-two` program needs, for every input index `j`, a line whose read
-footprint contains the LM0 word of input `j`.  The channel hypothesis is
-discharged at the two initial states, so the reduction is unconditional in the
-channels. -/
-theorem plusTwo_output_forces_footprint_meets_chan
-    (footprint : InstructionLine → State → Set WordRef)
-    (program : List InstructionLine)
-    (determined : ∀ line ∈ program, LineDeterminedAtChan footprint plusTwoPE line)
-    (correct : ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program)
-    (j : Fin 20) :
-    ∃ line ∈ program, ∃ s s' : State,
-      plusTwoInputWord j ∈ footprint line s ∨ plusTwoInputWord j ∈ footprint line s' := by
-  let zeroInput : PlusTwoWords := fun _ => 0
-  let oneInput : PlusTwoWords := fun k => if k = j then 1 else 0
-  have zeroAdmissible : plusTwoSpec.admissible zeroInput := by
-    intro k
-    simp [zeroInput]
-  have oneAdmissible : plusTwoSpec.admissible oneInput := by
-    intro k
-    by_cases isJ : k = j
-    · simp [oneInput, isJ]
-    · simp [oneInput, isJ]
-  have agree : ∀ k, k ≠ j → zeroInput k = oneInput k := by
-    intro k other
-    simp [zeroInput, oneInput, other]
-  obtain ⟨final, run, post⟩ := correct.2 zeroInput zeroAdmissible
-  obtain ⟨final', run', post'⟩ := correct.2 oneInput oneAdmissible
-  have initialAgree : FilesAgreeOn ({plusTwoInputWord j} : Set WordRef)ᶜ
-      ((plusTwoSpec.initial zeroInput).peRegisters plusTwoPE)
-      ((plusTwoSpec.initial oneInput).peRegisters plusTwoPE) :=
-    plusTwoInitialPERegisters_agree_outside zeroInput oneInput j agree
-  have initialChan : ChanAgree plusTwoPE (plusTwoSpec.initial zeroInput)
-      (plusTwoSpec.initial oneInput) := by
-    rw [plusTwoSpec_initial, plusTwoSpec_initial]
-    exact plusTwoInitialState_chanAgree zeroInput oneInput plusTwoPE
-  have different : wordValue (final.peRegisters plusTwoPE) (plusTwoOutputWord j) ≠
-      wordValue (final'.peRegisters plusTwoPE) (plusTwoOutputWord j) := by
-    have low := (post j).2
-    have low' := (post' j).2
-    simp only [plusTwoOutputWord, wordValue_lm1]
-    rw [low, low']
-    simp [zeroInput, oneInput]
-  have outside : plusTwoOutputWord j ∉ ({plusTwoInputWord j} : Set WordRef) := by
-    intro mem
-    have same := Set.mem_singleton_iff.mp mem
-    exact plusTwoOutputWord_not_inputWord j same
-  obtain ⟨line, mem, s, s', v, inD, inFootprint⟩ :=
-    exists_footprint_meets_of_output_ne_chan footprint program plusTwoPE
-      ({plusTwoInputWord j} : Set WordRef) determined
-      (plusTwoSpec.initial zeroInput) (plusTwoSpec.initial oneInput)
-      initialAgree initialChan final final' run run' (plusTwoOutputWord j) outside different
-  have vSame : v = plusTwoInputWord j := Set.mem_singleton_iff.mp inD
-  subst vSame
-  exact ⟨line, mem, s, s', inFootprint⟩
-
-/-- **A program that never reads input `j` is incorrect**, at the channel-aware
-contract: every correct `2.plus-two` program must contain, for every index `j`, a
-line whose read footprint contains the LM0 word of input `j`. -/
-theorem plusTwo_not_correct_of_footprint_avoids_chan
-    (footprint : InstructionLine → State → Set WordRef)
-    (program : List InstructionLine)
-    (determined : ∀ line ∈ program, LineDeterminedAtChan footprint plusTwoPE line)
-    (j : Fin 20)
-    (avoids : ∀ line ∈ program, ∀ s s' : State,
-      plusTwoInputWord j ∉ footprint line s ∧
-        plusTwoInputWord j ∉ footprint line s') :
-    ¬ ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program := by
-  intro correct
-  obtain ⟨line, mem, s, s', meets⟩ :=
-    plusTwo_output_forces_footprint_meets_chan footprint program determined correct j
-  rcases meets with inside | inside
-  · exact (avoids line mem s s').1 inside
-  · exact (avoids line mem s s').2 inside
-
 
 /-! ## 5. Per-line obligations
 
@@ -536,16 +357,16 @@ theorem nop_step_channels (count : {n : Nat // 0 < n}) (wait : Option (Fin 256))
 /-- **`nop` lines satisfy the channel-aware contract** at any footprint. -/
 theorem nop_lineDeterminedAtChan (footprint : InstructionLine → State → Set WordRef)
     (count : {n : Nat // 0 < n}) (wait : Option (Fin 256)) :
-    LineDeterminedAtChan footprint plusTwoPE (.nop count wait) := by
+    LineDeterminedAtChan footprint firstPE (.nop count wait) := by
   intro s s' next next' agree chan step step'
   refine ⟨[], ?_, ?_, ?_⟩
-  · show next.peRegisters plusTwoPE = commitParsedMaskedWrites (s.peRegisters plusTwoPE) []
+  · show next.peRegisters firstPE = commitParsedMaskedWrites (s.peRegisters firstPE) []
     rw [nop_step_peRegisters_frame count wait s next step, commitParsedMaskedWrites_nil]
-  · show next'.peRegisters plusTwoPE = commitParsedMaskedWrites (s'.peRegisters plusTwoPE) []
+  · show next'.peRegisters firstPE = commitParsedMaskedWrites (s'.peRegisters firstPE) []
     rw [nop_step_peRegisters_frame count wait s' next' step', commitParsedMaskedWrites_nil]
-  · show stateChannels plusTwoPE next = stateChannels plusTwoPE next'
-    rw [nop_step_channels count wait plusTwoPE s next step,
-      nop_step_channels count wait plusTwoPE s' next' step', chan, chanAgree_clock chan]
+  · show stateChannels firstPE next = stateChannels firstPE next'
+    rw [nop_step_channels count wait firstPE s next step,
+      nop_step_channels count wait firstPE s' next' step', chan, chanAgree_clock chan]
 
 /-! ### 5.2 `.mv`
 
@@ -604,23 +425,22 @@ theorem mv_step_channels (transfer : NormalizedMv) (pe : PEId) (state next : Sta
 /-- **`mv` lines satisfy the channel-aware contract** at any footprint. -/
 theorem mv_lineDeterminedAtChan (footprint : InstructionLine → State → Set WordRef)
     (transfer : NormalizedMv) :
-    LineDeterminedAtChan footprint plusTwoPE (.mv transfer) := by
+    LineDeterminedAtChan footprint firstPE (.mv transfer) := by
   intro s s' next next' agree chan step step'
   refine ⟨[], ?_, ?_, ?_⟩
-  · show next.peRegisters plusTwoPE = commitParsedMaskedWrites (s.peRegisters plusTwoPE) []
+  · show next.peRegisters firstPE = commitParsedMaskedWrites (s.peRegisters firstPE) []
     rw [executeNormalizedLine_mv_peRegisters transfer s next
         (by simpa [executeNormalizedLine, NormalizedLine.toInstruction?] using
           stepTo_mv transfer s next step),
       commitParsedMaskedWrites_nil]
-  · show next'.peRegisters plusTwoPE = commitParsedMaskedWrites (s'.peRegisters plusTwoPE) []
+  · show next'.peRegisters firstPE = commitParsedMaskedWrites (s'.peRegisters firstPE) []
     rw [executeNormalizedLine_mv_peRegisters transfer s' next'
         (by simpa [executeNormalizedLine, NormalizedLine.toInstruction?] using
           stepTo_mv transfer s' next' step'),
       commitParsedMaskedWrites_nil]
-  · show stateChannels plusTwoPE next = stateChannels plusTwoPE next'
-    rw [mv_step_channels transfer plusTwoPE s next step,
-      mv_step_channels transfer plusTwoPE s' next' step', chan, chanAgree_clock chan]
-
+  · show stateChannels firstPE next = stateChannels firstPE next'
+    rw [mv_step_channels transfer firstPE s next step,
+      mv_step_channels transfer firstPE s' next' step', chan, chanAgree_clock chan]
 
 /-! ## 6. The `.pe` constructor: reduction to the executor's prepared write list
 
@@ -650,11 +470,11 @@ def PEPreparedListCongruent (footprint : InstructionLine → State → Set WordR
     (expressions : List NormalizedExpr) : Prop :=
   ∀ (s s' : State) (w w' : List PreparedParsedMaskedWrite)
       (slots slots' : Forwarding.Slots) (bars bars' : List (Bool × BitVec 12)),
-    ChanAgree plusTwoPE s s' →
+    ChanAgree firstPE s s' →
     FilesAgreeOn (footprint (.pe expressions) s ∪ footprint (.pe expressions) s')
-      (s.peRegisters plusTwoPE) (s'.peRegisters plusTwoPE) →
-    welcomeIntegerPrep s plusTwoPE (peWalkExpressions expressions) = .ok (w, slots, bars) →
-    welcomeIntegerPrep s' plusTwoPE (peWalkExpressions expressions) = .ok (w', slots', bars') →
+      (s.peRegisters firstPE) (s'.peRegisters firstPE) →
+    integerStagePrep s firstPE (peWalkExpressions expressions) = .ok (w, slots, bars) →
+    integerStagePrep s' firstPE (peWalkExpressions expressions) = .ok (w', slots', bars') →
     w = w'
 
 /-- **The channel frame residual.**  A line's two successful steps keep the
@@ -674,15 +494,15 @@ The proof is the executor bridge: `executeIntegerProducerInstructionLine_pe_
 plainIntegerALU_exists` exposes the walk and the `next`-state shape (only the
 hazard clock and the turnaround validity flag change after the walk), and
 `executeIntegerProducerLineAtPEs_prepared` pins the observed PE's file to the
-commit of its own `welcomeIntegerPrep` list. -/
+commit of its own `integerStagePrep` list. -/
 theorem plain_pe_lineDeterminedAtChan_of_prepared
     (footprint : InstructionLine → State → Set WordRef)
     (expressions : List NormalizedExpr)
     (plain : (expressions.map NormalizedExpr.toParsed).all
       parsedExprIsPlainIntegerALU = true)
     (prepared : PEPreparedListCongruent footprint expressions)
-    (frame : PEChannelFrame plusTwoPE (.pe expressions)) :
-    LineDeterminedAtChan footprint plusTwoPE (.pe expressions) := by
+    (frame : PEChannelFrame firstPE (.pe expressions)) :
+    LineDeterminedAtChan footprint firstPE (.pe expressions) := by
   intro s s' next next' agree chan step step'
   have executed := stepTo_pe expressions s next step
   have executed' := stepTo_pe expressions s' next' step'
@@ -701,17 +521,17 @@ theorem plain_pe_lineDeterminedAtChan_of_prepared
   obtain ⟨w, slots, bars, prep, commit⟩ :=
     executeIntegerProducerLineAtPEs_prepared (peWalkExpressions expressions)
       (List.finRange 4096) s nextPEs floatEmpty walk (List.nodup_finRange 4096)
-      plusTwoPE (by simp [plusTwoPE, welcomePE])
+      firstPE (by simp [firstPE, firstPE])
   obtain ⟨w', slots', bars', prep', commit'⟩ :=
     executeIntegerProducerLineAtPEs_prepared (peWalkExpressions expressions)
       (List.finRange 4096) s' nextPEs' floatEmpty walk' (List.nodup_finRange 4096)
-      plusTwoPE (by simp [plusTwoPE, welcomePE])
+      firstPE (by simp [firstPE, firstPE])
   have same : w = w' := prepared s s' w w' slots slots' bars bars' chan agree prep prep'
   refine ⟨w, ?_, ?_, frame s s' next next' chan step step'⟩
-  · show next.peRegisters plusTwoPE = commitParsedMaskedWrites (s.peRegisters plusTwoPE) w
+  · show next.peRegisters firstPE = commitParsedMaskedWrites (s.peRegisters firstPE) w
     rw [nextEq]
     exact commit
-  · show next'.peRegisters plusTwoPE = commitParsedMaskedWrites (s'.peRegisters plusTwoPE) w
+  · show next'.peRegisters firstPE = commitParsedMaskedWrites (s'.peRegisters firstPE) w
     rw [nextEq', same]
     exact commit'
 
@@ -723,11 +543,11 @@ new contract's `ChanAgree` hypothesis is *false* for that pair, which is exactly
 why the refutation does not apply any more. -/
 
 theorem writeDetState_peRegisters_files (files : IntegerRegisterFiles) :
-    (writeDetState files).peRegisters plusTwoPE = files := rfl
+    (writeDetState files).peRegisters firstPE = files := rfl
 
 /-- **The old counterexample pair violates the channel hypothesis.** -/
 theorem writeDetCounterexample_not_chanAgree :
-    ¬ ChanAgree plusTwoPE (writeDetState writeDetFilesA) (writeDetState writeDetFilesB) := by
+    ¬ ChanAgree firstPE (writeDetState writeDetFilesA) (writeDetState writeDetFilesB) := by
   intro agree
   exact writeDetFiles_maskRegisters_ne (chanAgree_maskRegisters agree)
 
@@ -740,13 +560,12 @@ theorem writeDetCounterexample_excluded :
     (∀ (footprint : InstructionLine → State → Set WordRef),
       FilesAgreeOn (footprint writeDetMaskedLine (writeDetState writeDetFilesA) ∪
           footprint writeDetMaskedLine (writeDetState writeDetFilesB))
-        ((writeDetState writeDetFilesA).peRegisters plusTwoPE)
-        ((writeDetState writeDetFilesB).peRegisters plusTwoPE)) ∧
-      ¬ ChanAgree plusTwoPE (writeDetState writeDetFilesA) (writeDetState writeDetFilesB) := by
+        ((writeDetState writeDetFilesA).peRegisters firstPE)
+        ((writeDetState writeDetFilesB).peRegisters firstPE)) ∧
+      ¬ ChanAgree firstPE (writeDetState writeDetFilesA) (writeDetState writeDetFilesB) := by
   refine ⟨?_, writeDetCounterexample_not_chanAgree⟩
   intro footprint
   exact fun w _ => writeDetFiles_agree w (Set.mem_univ w)
-
 
 /-! ## 8. Channel frames for the discharged line classes
 
@@ -755,18 +574,18 @@ of §6 can name it; for `nop`, `mv` and inert `.pe` lines it is an immediate
 corollary of the step shapes proved in §5 and §9. -/
 
 theorem nop_channelFrame (count : {n : Nat // 0 < n}) (wait : Option (Fin 256)) :
-    PEChannelFrame plusTwoPE (.nop count wait) := by
+    PEChannelFrame firstPE (.nop count wait) := by
   intro s s' next next' chan step step'
-  show stateChannels plusTwoPE next = stateChannels plusTwoPE next'
-  rw [nop_step_channels count wait plusTwoPE s next step,
-    nop_step_channels count wait plusTwoPE s' next' step', chan, chanAgree_clock chan]
+  show stateChannels firstPE next = stateChannels firstPE next'
+  rw [nop_step_channels count wait firstPE s next step,
+    nop_step_channels count wait firstPE s' next' step', chan, chanAgree_clock chan]
 
 theorem mv_channelFrame (transfer : NormalizedMv) :
-    PEChannelFrame plusTwoPE (.mv transfer) := by
+    PEChannelFrame firstPE (.mv transfer) := by
   intro s s' next next' chan step step'
-  show stateChannels plusTwoPE next = stateChannels plusTwoPE next'
-  rw [mv_step_channels transfer plusTwoPE s next step,
-    mv_step_channels transfer plusTwoPE s' next' step', chan, chanAgree_clock chan]
+  show stateChannels firstPE next = stateChannels firstPE next'
+  rw [mv_step_channels transfer firstPE s next step,
+    mv_step_channels transfer firstPE s' next' step', chan, chanAgree_clock chan]
 
 /-! ## 9. Inert `.pe` lines: the write-list half is discharged
 
@@ -781,9 +600,9 @@ theorem inert_pe_commitsWrites_nil (expressions : List NormalizedExpr) (state ne
     (all : ∀ expression ∈ expressions.map NormalizedExpr.toParsed,
       parsedExprIsPEInertProducer expression = true)
     (step : StepTo (.pe expressions) state next) :
-    CommitsWrites plusTwoPE state next [] := by
-  show next.peRegisters plusTwoPE =
-    commitParsedMaskedWrites (state.peRegisters plusTwoPE) []
+    CommitsWrites firstPE state next [] := by
+  show next.peRegisters firstPE =
+    commitParsedMaskedWrites (state.peRegisters firstPE) []
   rw [pe_inert_step_peRegisters_frame expressions state next all step,
     commitParsedMaskedWrites_nil]
 
@@ -794,8 +613,8 @@ theorem inert_pe_lineDeterminedAtChan_of_frame
     (expressions : List NormalizedExpr)
     (all : ∀ expression ∈ expressions.map NormalizedExpr.toParsed,
       parsedExprIsPEInertProducer expression = true)
-    (frame : PEChannelFrame plusTwoPE (.pe expressions)) :
-    LineDeterminedAtChan footprint plusTwoPE (.pe expressions) := by
+    (frame : PEChannelFrame firstPE (.pe expressions)) :
+    LineDeterminedAtChan footprint firstPE (.pe expressions) := by
   intro s s' next next' _agree _chan step step'
   exact ⟨[], inert_pe_commitsWrites_nil expressions s next all step,
     inert_pe_commitsWrites_nil expressions s' next' all step',
@@ -804,45 +623,12 @@ theorem inert_pe_lineDeterminedAtChan_of_frame
 /-- The empty `.pe` line is inert. -/
 theorem pe_nil_lineDeterminedAtChan_of_frame
     (footprint : InstructionLine → State → Set WordRef)
-    (frame : PEChannelFrame plusTwoPE (.pe [])) :
-    LineDeterminedAtChan footprint plusTwoPE (.pe []) :=
+    (frame : PEChannelFrame firstPE (.pe [])) :
+    LineDeterminedAtChan footprint firstPE (.pe []) :=
   inert_pe_lineDeterminedAtChan_of_frame footprint []
     (by intro expression member; simp at member) frame
 
-/-! ## 10. Concrete-footprint corollaries
-
-The concrete hazard-event footprint of `ProofsLean/InputDependence.lean` is
-still a valid instance of the channel-aware contract; what changed is that the
-per-line obligation now also asks for the channels. -/
-
-/-- **The headline reduction at the concrete footprint and the new contract.**
-A correct `2.plus-two` program has, for every input index `j`, a line whose
-concrete read footprint (the hazard-event lowering of its sources) contains the
-LM0 word of input `j`. -/
-theorem plusTwo_output_forces_concrete_read_chan
-    (program : List InstructionLine)
-    (determined : ∀ line ∈ program,
-      LineDeterminedAtChan plusTwoLineFootprint plusTwoPE line)
-    (correct : ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program)
-    (j : Fin 20) :
-    ∃ line ∈ program, ∃ s s' : State,
-      plusTwoInputWord j ∈ plusTwoLineFootprint line s ∨
-        plusTwoInputWord j ∈ plusTwoLineFootprint line s' :=
-  plusTwo_output_forces_footprint_meets_chan plusTwoLineFootprint program determined correct j
-
-/-- **A program that never reads input `j` is incorrect**, at the concrete
-footprint and the channel-aware contract. -/
-theorem plusTwo_not_correct_of_concrete_footprint_avoids_chan
-    (program : List InstructionLine)
-    (determined : ∀ line ∈ program,
-      LineDeterminedAtChan plusTwoLineFootprint plusTwoPE line)
-    (j : Fin 20)
-    (avoids : ∀ line ∈ program, ∀ s s' : State,
-      plusTwoInputWord j ∉ plusTwoLineFootprint line s ∧
-        plusTwoInputWord j ∉ plusTwoLineFootprint line s') :
-    ¬ ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program :=
-  plusTwo_not_correct_of_footprint_avoids_chan plusTwoLineFootprint program determined j avoids
-
+/-! ## 10. The witness line under the channel-aware contract -/
 
 /-- **The witness line of `WriteDetermination.lean` is not a counterexample any
 more.**  The masked constant producer that refutes the old contract is a plain
@@ -852,8 +638,8 @@ channel that refuted the old contract is part of `ChanAgree`. -/
 theorem writeDetMaskedLine_lineDeterminedAtChan_of_prepared
     (footprint : InstructionLine → State → Set WordRef)
     (prepared : PEPreparedListCongruent footprint [writeDetMaskedNExpr])
-    (frame : PEChannelFrame plusTwoPE writeDetMaskedLine) :
-    LineDeterminedAtChan footprint plusTwoPE writeDetMaskedLine :=
+    (frame : PEChannelFrame firstPE writeDetMaskedLine) :
+    LineDeterminedAtChan footprint firstPE writeDetMaskedLine :=
   plain_pe_lineDeterminedAtChan_of_prepared footprint [writeDetMaskedNExpr]
     writeDetMaskedLine_plain prepared frame
 

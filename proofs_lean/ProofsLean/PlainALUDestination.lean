@@ -1,4 +1,4 @@
-import ProofsLean.WelcomePlainShape
+import ProofsLean.ExecutorFrames
 
 /-! # State-general destination analysis of the plain integer-ALU cycle
 
@@ -28,9 +28,7 @@ shape from one initial state to another:
   accumulators have equal destinations).
 
 Neither statement mentions a particular machine, initial state, problem or
-input, so they apply to every problem whose one-line argument needs the write
-destinations at a non-zero input (the Welcome chain only provides the write
-shapes at the all-zero initial state).
+input, so they transfer a write shape from one initial state to another.
 
 No `sorry`, no `admit`, no `native_decide`, no new axioms.
 -/

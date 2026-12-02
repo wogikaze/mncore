@@ -1,5 +1,4 @@
 import ProofsLean.CendTailExec
-import ProofsLean.CendHalfMixLink
 
 /-! # `12.convert-endian`: closing the tail residual
 

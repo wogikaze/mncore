@@ -1,17 +1,9 @@
-import ProofsLean.PlusTwoBoundSix
+import ProofsLean.LineExec
 
-/-! # An input-dependence kernel for the PE-memory floor arguments
+/-! # Read locality and the bank-word non-interference chain
 
-`ProofsLean/PlusTwoBoundSix.lean` shows that the counting route to
-`LowerBound plusTwoSealedMachine plusTwoSpec 6` cannot work: at the all-zero
-input every observed word holds the same value `2`, so pass-through copies
-suffice.  The honest floor is **input-parametric**: the output word `k` must
-carry `input k + 2` as a function of the input, and the twenty functions
-`input ↦ input k + 2` are distinct.
-
-This module builds the reusable kernel for that argument.  It is problem-free
-where possible, and it is organised exactly like the counting kernel it
-replaces:
+A step's writes depend only on what it reads.  This module proves that for the
+PE register words and lifts it to whole programs on `valueMachine`:
 
 1. **Read locality** (§1–§2).  A direct PE-memory access resolves to one region
    of at most four words (`accessRegion`, `accessRegion_subset_advance`), and
@@ -21,43 +13,33 @@ replaces:
    slot (`.forward`), so the bus a line reads from an operand is unchanged
    outside that one region (`ParsedIntegerInput.readWithForwarding_congr_of_agree`,
    `ParsedIntegerInput.readsRegion_shape`).  The contrapositive
-   (`exists_word_diff_of_readDirectAccess_ne`) is the tracing engine: a
-   different read bus exhibits a different word *inside* the region.
+   (`exists_word_diff_of_readDirectAccess_ne`) exhibits a differing word inside
+   the region whenever two read buses differ.
 
 2. **Independence** (§3–§4).  If two register files agree on the region a
    prepared write reads, the prepared write is *the same write record*
    (`prepareParsedMaskedWriteWithForwarding_congr_of_agree`); its `data` bus is
    therefore identical (`prepareParsedMaskedWriteWithForwarding_data_eq_of_agree`).
    Committing the same write list to two files that agree on a word set `R`
-   keeps them agreeing on `R` (`commitParsedMaskedWrites_congr_on`), and the
-   pinned-commit-list form `peRegisters_congr_of_commitList` is the bridge the
-   per-family provenance lemmas feed.
+   keeps them agreeing on `R` (`commitParsedMaskedWrites_congr_on`).
 
-3. **Chain through a program** (§5).  The independence of §4 is lifted to a
-   whole program: if every line is *write-determined* on its read footprint
-   (`LineDeterminedAt`), and the footprints avoid a difference set `D`, then two
-   executions from states that agree outside `D` end agreeing outside `D`
-   (`execute_agreeOutside_of_determined`).  The contrapositive
-   (`exists_footprint_meets_of_output_ne`) is the usable form: a different
-   output word forces some line's footprint to meet `D`.  `nop` lines satisfy
-   the contract (`nop_lineDeterminedOn`).
+3. **Chain through a program** (§5).  If every line is *write-determined* on
+   its read footprint (`LineDeterminedAt`) and the footprints avoid a difference
+   set `D`, two executions from states that agree outside `D` end agreeing
+   outside `D` (`execute_agreeOutside_of_determined`).  The contrapositive
+   (`exists_footprint_meets_of_output_ne`): a differing output word forces some
+   line's footprint to meet `D`.  `nop` lines satisfy the contract
+   (`nop_lineDeterminedOn`).
 
-4. **The `2.plus-two` application** (§6).  The reduction is instantiated at
-   `plusTwoSpec`: two inputs that agree away from index `j` give initial states
-   that agree outside the LM0 word of input `j`
-   (`plusTwoInitialPERegisters_agree_outside`), and a prepared write avoiding
-   that word is unchanged (`plusTwo_preparedWrite_input_independent`).  Hence
-   **a correct program must, for every `j`, contain a line whose read footprint
-   contains the LM0 word of input `j`**
-   (`plusTwo_output_forces_concrete_read`), and a program that never reads input
-   `j` is incorrect (`plusTwo_not_correct_of_footprint_avoids`).
+4. **The concrete footprint** (§6).  `lineReadFootprint` is the union of the
+   access regions of a `.pe` line's source operands at `firstPE`, as reported by
+   the hazard-event lowering; `peRegisters_congr_of_commitList` turns a pinned
+   commit list into word agreement.
 
-The exact remaining executor obligation is named:
-`PlusTwoWriteDetermination` says that a line's committed PE-0 write list is a
-function of its reads.  §3–§4 discharge it for one prepared write and for a
-commit list; the composition over a line's four cycles and its producer stages
-(and the auxiliary forwarding / mask-register / BAR / clock channels) is what is
-still missing.  No `LowerBound 6` is claimed here.
+The bank-word contract alone is not a theorem of the executor: the committed
+write list also depends on non-bank channels (`WriteDetermination.lean`).  The
+channel-aware contract that is discharged for real lines is in
+`InputDependenceChannels.lean` … `ALUReadSetBound.lean`.
 
 No `sorry`, no `admit`, no `native_decide`, no new axioms. -/
 
@@ -245,11 +227,11 @@ theorem exists_word_diff_of_readDirectAccess_ne (access : DirectMemoryAccess)
     (files files' : IntegerRegisterFiles)
     (hne : readDirectAccess files access ≠ readDirectAccess files' access) :
     ∃ w, w ∈ accessRegion access ∧ wordValue files w ≠ wordValue files' w := by
-  by_contra none
+  refine Classical.byContradiction fun none => ?_
   apply hne
   apply readDirectAccess_congr
   intro w hw
-  by_contra different
+  refine Classical.byContradiction fun different => ?_
   exact none ⟨w, hw, different⟩
 
 /-! ## 2. Read locality of one source operand
@@ -303,7 +285,6 @@ theorem ParsedIntegerInput.readWithForwarding_memory_congr
   ParsedIntegerInput.readWithForwarding_congr_of_read files files' slots cycle _
     (ParsedIntegerInput.read_congr_memory files files' access rounded h)
 
-
 /-! ## 3. Independence of one prepared write
 
 A prepared write is a pure function of the two source reads: the lowered
@@ -344,7 +325,6 @@ theorem ParsedIntegerInput.readsRegion_shape (input : ParsedIntegerInput) :
       exact Or.inr ⟨access, rounded, rfl, accessRegion_subset_advance access⟩
   | fixed value => exact Or.inl rfl
   | forward kind rounded => exact Or.inl rfl
-
 
 /-- **A source is read-located by its footprint.**  When the register files
 agree on the source's read region, both reads of the forwarding-aware source
@@ -501,27 +481,27 @@ theorem wordValue_update_maskRegisters (files : IntegerRegisterFiles)
 
 /-- **One commit step is independent of the input outside `R`.**  Committing the
 same prepared write to two files that agree on `R` keeps them agreeing on `R`. -/
-theorem welcomeCommitStep_word_congr (files files' : IntegerRegisterFiles)
+theorem parsedMaskedCommitStep_word_congr (files files' : IntegerRegisterFiles)
     (write : PreparedParsedMaskedWrite) (R : Set WordRef)
     (hAgree : FilesAgreeOn R files files') (w : WordRef) (hw : w ∈ R) :
-    wordValue (welcomeCommitStep files write) w =
-      wordValue (welcomeCommitStep files' write) w := by
+    wordValue (parsedMaskedCommitStep files write) w =
+      wordValue (parsedMaskedCommitStep files' write) w := by
   obtain ⟨destination, maskUpdate, data, selection⟩ := write
   cases maskUpdate with
   | some update =>
-      simp only [welcomeCommitStep]
+      simp only [parsedMaskedCommitStep]
       rw [wordValue_update_maskRegisters, wordValue_update_maskRegisters]
       exact hAgree w hw
   | none =>
       cases destination with
-      | none => simpa [welcomeCommitStep] using hAgree w hw
+      | none => simpa [parsedMaskedCommitStep] using hAgree w hw
       | some access =>
           obtain ⟨abank, awidth, aaddress⟩ := access
           obtain ⟨wbank, waddress⟩ := w
           have hW : wordValue files ⟨wbank, waddress⟩ =
               wordValue files' ⟨wbank, waddress⟩ := hAgree ⟨wbank, waddress⟩ hw
           cases wbank <;> cases abank <;>
-            simp only [welcomeCommitStep, writeDirectAccessMasked, writeRegisterBankMasked,
+            simp only [parsedMaskedCommitStep, writeDirectAccessMasked, writeRegisterBankMasked,
               wordValue] <;>
             first
             | exact hW
@@ -537,10 +517,7 @@ theorem commitParsedMaskedWrites_congr_on (files files' : IntegerRegisterFiles)
   | nil => simpa [commitParsedMaskedWrites] using hAgree
   | cons write rest ih =>
       rw [commitParsedMaskedWrites_cons, commitParsedMaskedWrites_cons]
-      exact ih _ _ (fun w hw => welcomeCommitStep_word_congr files files' write R hAgree w hw)
-
-
-
+      exact ih _ _ (fun w hw => parsedMaskedCommitStep_word_congr files files' write R hAgree w hw)
 
 /-! ## 5. The program-level chain
 
@@ -551,10 +528,10 @@ the growing agreement set and the contrapositive — is proved here once. -/
 
 /-- A line's step is the machine step of the sealed model. -/
 def StepTo (line : InstructionLine) (state next : State) : Prop :=
-  plusTwoSealedMachine.step line state = some next
+  valueMachine.step line state = some next
 
 theorem stepTo_iff (line : InstructionLine) (state next : State) :
-    StepTo line state next ↔ plusTwoSealedMachine.step line state = some next :=
+    StepTo line state next ↔ valueMachine.step line state = some next :=
   Iff.rfl
 
 /-- A write list that explains the observed PE's commit in one step. -/
@@ -596,8 +573,8 @@ theorem execute_agreeOutside_of_determined
       footprint line s ∪ footprint line s' ⊆ Dᶜ)
     (s0 s0' : State) (hInit : FilesAgreeOn Dᶜ (s0.peRegisters pe) (s0'.peRegisters pe))
     (final final' : State)
-    (run : ProofsLean.execute plusTwoSealedMachine program s0 = some final)
-    (run' : ProofsLean.execute plusTwoSealedMachine program s0' = some final') :
+    (run : ProofsLean.execute valueMachine program s0 = some final)
+    (run' : ProofsLean.execute valueMachine program s0' = some final') :
     FilesAgreeOn Dᶜ (final.peRegisters pe) (final'.peRegisters pe) := by
   induction program generalizing s0 s0' with
   | nil =>
@@ -608,12 +585,12 @@ theorem execute_agreeOutside_of_determined
       exact hInit
   | cons line rest ih =>
       rw [ProofsLean.execute.eq_2] at run run'
-      cases hstep : plusTwoSealedMachine.step line s0 with
+      cases hstep : valueMachine.step line s0 with
       | none => rw [hstep] at run; simp at run
       | some middle =>
           rw [hstep] at run
           simp only [Option.bind_some] at run
-          cases hstep' : plusTwoSealedMachine.step line s0' with
+          cases hstep' : valueMachine.step line s0' with
           | none => rw [hstep'] at run'; simp at run'
           | some middle' =>
               rw [hstep'] at run'
@@ -635,7 +612,7 @@ theorem execute_agreeOutside_of_determined
 /-- **The usable contrapositive.**  If two executions of the same program end
 with different values at an observed word `w` that is not in the difference set
 `D`, while the initial states agreed outside `D`, then some line of the program
-has a read footprint that meets `D`.  This is the exact form the floor argument
+has a read footprint that meets `D`.  This is the form a dependence argument
 uses: a differing output word can only come from a line that read a differing
 input word. -/
 theorem exists_footprint_meets_of_output_ne
@@ -644,18 +621,18 @@ theorem exists_footprint_meets_of_output_ne
     (determined : ∀ line ∈ program, LineDeterminedAt footprint pe line)
     (s0 s0' : State) (hInit : FilesAgreeOn Dᶜ (s0.peRegisters pe) (s0'.peRegisters pe))
     (final final' : State)
-    (run : ProofsLean.execute plusTwoSealedMachine program s0 = some final)
-    (run' : ProofsLean.execute plusTwoSealedMachine program s0' = some final')
+    (run : ProofsLean.execute valueMachine program s0 = some final)
+    (run' : ProofsLean.execute valueMachine program s0' = some final')
     (w : WordRef) (hw : w ∉ D)
     (different : wordValue (final.peRegisters pe) w ≠
       wordValue (final'.peRegisters pe) w) :
     ∃ line ∈ program, ∃ s s' : State, ∃ v : WordRef,
       v ∈ D ∧ (v ∈ footprint line s ∨ v ∈ footprint line s') := by
-  by_contra none
+  refine Classical.byContradiction fun none => ?_
   have avoids : ∀ line ∈ program, ∀ s s' : State,
       footprint line s ∪ footprint line s' ⊆ Dᶜ := by
     intro line mem s s' v hv
-    by_contra outside
+    refine Classical.byContradiction fun outside => ?_
     exact none ⟨line, mem, s, s', v, by simpa using outside, hv⟩
   exact different (execute_agreeOutside_of_determined footprint program pe D determined
     avoids s0 s0' hInit final final' run run' w hw)
@@ -688,16 +665,16 @@ theorem nop_step_peRegisters_frame (count : {n : Nat // 0 < n})
     (wait : Option (Fin 256)) (state next : State)
     (step : StepTo (InstructionLine.nop count wait) state next) :
     next.peRegisters = state.peRegisters := by
-  have stepEq : plusTwoSealedMachine.step (InstructionLine.nop count wait) state =
+  have stepEq : valueMachine.step (InstructionLine.nop count wait) state =
       some next := step
   cases h : executeNormalizedLine (InstructionLine.nop count wait).toNormalizedLine state with
   | ok next' =>
       have same : next' = next := by
-        simpa only [plusTwoSealedMachine, h, Option.some.injEq] using stepEq
+        simpa only [valueMachine, h, Option.some.injEq] using stepEq
       subst same
       exact executeNormalizedLine_nop_peRegisters count.val wait state next' h
-  | unknown => simp [plusTwoSealedMachine, h] at stepEq
-  | failure => simp [plusTwoSealedMachine, h] at stepEq
+  | unknown => simp [valueMachine, h] at stepEq
+  | failure => simp [valueMachine, h] at stepEq
 
 /-- **`nop` lines satisfy the contract.** -/
 theorem nop_lineDeterminedOn (footprint : InstructionLine → State → Set WordRef)
@@ -706,196 +683,7 @@ theorem nop_lineDeterminedOn (footprint : InstructionLine → State → Set Word
   lineDeterminedAt_of_frame footprint _
     (fun _ _ step => nop_step_peRegisters_frame count wait _ _ step)
 
-
-/-! ## 6. The `2.plus-two` application
-
-The floor argument of §6 of `PlusTwoBoundSix.lean` is input-parametric: output
-word `k` must carry `input k + 2`, so changing input word `j` must change output
-word `j`.  The kernel turns that into a statement about reads:
-
-* the two initial states differ exactly at the LM0 word of input `j` (§6.1);
-* a prepared write that avoids that word is unchanged (§6.2);
-* so a correct program must contain a line whose read footprint meets the word
-  of input `j` (§6.3).
-
-§6.3 is stated for an abstract read footprint and the per-line determination
-contract of §5; `PlusTwoWriteDetermination` below is the exact executor
-obligation that remains to be discharged for the real `.pe` step. -/
-
-/-- The LM0 word holding input `j`: the low word of the `j`-th even Long slot. -/
-def plusTwoInputWord (j : Fin 20) : WordRef :=
-  ⟨.lm0, plusTwoLowAddress j⟩
-
-theorem plusTwoInputWord_bank (j : Fin 20) : (plusTwoInputWord j).1 = .lm0 := rfl
-
-/-- The LM1 word carrying the low half of output `j`. -/
-def plusTwoOutputWord (j : Fin 20) : WordRef :=
-  ⟨.lm1, plusTwoLowAddress j⟩
-
-/-- The initial files only depend on the input through the LM0 file. -/
-theorem plusTwoInitialPERegisters_lm1 (input : PlusTwoWords) :
-    (plusTwoInitialPERegisters input).lm1 = zeroInitialPERegisterFiles.lm1 := rfl
-
-theorem plusTwoInitialPERegisters_grf0 (input : PlusTwoWords) :
-    (plusTwoInitialPERegisters input).grf0 = zeroInitialPERegisterFiles.grf0 := rfl
-
-theorem plusTwoInitialPERegisters_grf1 (input : PlusTwoWords) :
-    (plusTwoInitialPERegisters input).grf1 = zeroInitialPERegisterFiles.grf1 := rfl
-
-theorem plusTwoInitialPERegisters_t (input : PlusTwoWords) :
-    (plusTwoInitialPERegisters input).t = zeroInitialPERegisterFiles.t := rfl
-
-theorem plusTwoInitialPERegisters_maskRegisters (input : PlusTwoWords) :
-    (plusTwoInitialPERegisters input).maskRegisters =
-      zeroInitialPERegisterFiles.maskRegisters := rfl
-
-/-- **§6.1 — the initial states differ only at the input word.**  Two inputs that
-agree away from index `j` give register files that agree on every word except
-the LM0 word of input `j`. -/
-theorem plusTwoInitialPERegisters_agree_outside (input input' : PlusTwoWords)
-    (j : Fin 20) (agree : ∀ k, k ≠ j → input k = input' k) :
-    FilesAgreeOn ({plusTwoInputWord j} : Set WordRef)ᶜ
-      (plusTwoInitialPERegisters input) (plusTwoInitialPERegisters input') := by
-  intro w hw
-  obtain ⟨bank, address⟩ := w
-  cases bank with
-  | lm0 =>
-      show plusTwoInitialLm0 input address = plusTwoInitialLm0 input' address
-      by_cases isJ : address = plusTwoLowAddress j
-      · exact absurd (by show (⟨PEMemory.Bank.lm0, address⟩ : WordRef) ∈
-          ({plusTwoInputWord j} : Set WordRef); rw [isJ]; exact Set.mem_singleton _) hw
-      · unfold plusTwoInitialLm0
-        by_cases inside : address.val % 2 = 1 ∧ address.val / 2 < 20
-        · rw [dite_eq_left inside, dite_eq_left inside]
-          apply agree
-          intro sameIndex
-          apply isJ
-          apply Fin.ext
-          have values := congrArg Fin.val sameIndex
-          have split := Nat.div_add_mod address.val 2
-          simp only [plusTwoLowAddress] at values ⊢
-          omega
-        · rw [dite_eq_right inside, dite_eq_right inside]
-  | lm1 => rfl
-  | grf0 => rfl
-  | grf1 => rfl
-  | t => rfl
-
-/-- **§6.2 — a prepared write avoiding input word `j` is unchanged.**  This is
-the independence of §3 instantiated at the `2.plus-two` initial files: if both
-sources of a prepared write avoid the LM0 word of input `j`, changing only
-`input j` does not change the write. -/
-theorem plusTwo_preparedWrite_input_independent
-    (input input' : PlusTwoWords) (j : Fin 20)
-    (agree : ∀ k, k ≠ j → input k = input' k)
-    (slots : Forwarding.Slots) (cycle : Fin 4)
-    (accesses : ParsedMaskedIntegerAccesses) (reduced : Bool)
-    (hX : plusTwoInputWord j ∉ ParsedIntegerInput.readsRegion accesses.sourceX)
-    (hY : plusTwoInputWord j ∉ ParsedIntegerInput.readsRegion accesses.sourceY) :
-    prepareParsedMaskedWriteWithForwarding (plusTwoInitialPERegisters input) slots cycle
-        accesses reduced =
-      prepareParsedMaskedWriteWithForwarding (plusTwoInitialPERegisters input') slots cycle
-        accesses reduced := by
-  apply prepareParsedMaskedWriteWithForwarding_congr_of_agree
-  · exact FilesAgreeOn.mono
-      (plusTwoInitialPERegisters_agree_outside input input' j agree)
-      (fun w hw same => hX (same ▸ hw))
-  · exact FilesAgreeOn.mono
-      (plusTwoInitialPERegisters_agree_outside input input' j agree)
-      (fun w hw same => hY (same ▸ hw))
-
-/-- The output word of `j` is not the input word of `j`: outputs live in LM1,
-the input in LM0. -/
-theorem plusTwoOutputWord_not_inputWord (j : Fin 20) :
-    plusTwoOutputWord j ≠ plusTwoInputWord j := by
-  intro same
-  have banks : (PEMemory.Bank.lm1) = (PEMemory.Bank.lm0) := congrArg Sigma.fst same
-  cases banks
-
-/-- **§6.3 — the chain instantiated at `2.plus-two`.**  If every line of a
-program is write-determined on a footprint that avoids the input word of `j`,
-then two inputs differing only at `j` produce the same PE-0 register words. -/
-theorem plusTwo_execute_agreeOutside
-    (footprint : InstructionLine → State → Set WordRef)
-    (program : List InstructionLine) (j : Fin 20)
-    (determined : ∀ line ∈ program, LineDeterminedAt footprint plusTwoPE line)
-    (avoids : ∀ line ∈ program, ∀ s s' : State,
-      footprint line s ∪ footprint line s' ⊆ ({plusTwoInputWord j} : Set WordRef)ᶜ)
-    (input input' : PlusTwoWords) (agree : ∀ k, k ≠ j → input k = input' k)
-    (final final' : State)
-    (run : ProofsLean.execute plusTwoSealedMachine program
-      (plusTwoSpec.initial input) = some final)
-    (run' : ProofsLean.execute plusTwoSealedMachine program
-      (plusTwoSpec.initial input') = some final') :
-    FilesAgreeOn ({plusTwoInputWord j} : Set WordRef)ᶜ
-      (final.peRegisters plusTwoPE) (final'.peRegisters plusTwoPE) :=
-  execute_agreeOutside_of_determined footprint program plusTwoPE
-    ({plusTwoInputWord j} : Set WordRef) determined avoids
-    (plusTwoSpec.initial input) (plusTwoSpec.initial input')
-    (plusTwoInitialPERegisters_agree_outside input input' j agree) final final' run run'
-
-/-- **The headline residual reduction.**  A correct `2.plus-two` program needs,
-for every input index `j`, a line whose read footprint contains the LM0 word of
-input `j`.  This is the input-parametric statement that the counting route of
-`PlusTwoBoundSix.lean` could not state: output `j` is `input j + 2`, a function
-of input `j`, so some line must read input `j`.
-
-The only unproved input is `determined`, the per-line write determination of the
-real `.pe` step; §3–§4 discharge it for prepared writes, and
-`PlusTwoWriteDetermination` names the exact executor obligation. -/
-theorem plusTwo_output_forces_footprint_meets
-    (footprint : InstructionLine → State → Set WordRef)
-    (program : List InstructionLine)
-    (determined : ∀ line ∈ program, LineDeterminedAt footprint plusTwoPE line)
-    (correct : ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program)
-    (j : Fin 20) :
-    ∃ line ∈ program, ∃ s s' : State,
-      plusTwoInputWord j ∈ footprint line s ∨ plusTwoInputWord j ∈ footprint line s' := by
-  -- two admissible inputs differing only at `j`
-  let zeroInput : PlusTwoWords := fun _ => 0
-  let oneInput : PlusTwoWords := fun k => if k = j then 1 else 0
-  have zeroAdmissible : plusTwoSpec.admissible zeroInput := by
-    intro k
-    simp [zeroInput]
-  have oneAdmissible : plusTwoSpec.admissible oneInput := by
-    intro k
-    by_cases isJ : k = j
-    · simp [oneInput, isJ]
-    · simp [oneInput, isJ]
-  have agree : ∀ k, k ≠ j → zeroInput k = oneInput k := by
-    intro k other
-    simp [zeroInput, oneInput, other]
-  obtain ⟨final, run, post⟩ := correct.2 zeroInput zeroAdmissible
-  obtain ⟨final', run', post'⟩ := correct.2 oneInput oneAdmissible
-  have initialAgree : FilesAgreeOn ({plusTwoInputWord j} : Set WordRef)ᶜ
-      ((plusTwoSpec.initial zeroInput).peRegisters plusTwoPE)
-      ((plusTwoSpec.initial oneInput).peRegisters plusTwoPE) :=
-    plusTwoInitialPERegisters_agree_outside zeroInput oneInput j agree
-  have different : wordValue (final.peRegisters plusTwoPE) (plusTwoOutputWord j) ≠
-      wordValue (final'.peRegisters plusTwoPE) (plusTwoOutputWord j) := by
-    have low := (post j).2
-    have low' := (post' j).2
-    simp only [plusTwoOutputWord, wordValue_lm1]
-    rw [low, low']
-    simp [zeroInput, oneInput]
-  have outside : plusTwoOutputWord j ∉ ({plusTwoInputWord j} : Set WordRef) := by
-    intro mem
-    have same := Set.mem_singleton_iff.mp mem
-    exact plusTwoOutputWord_not_inputWord j same
-  obtain ⟨line, mem, s, s', v, inD, inFootprint⟩ :=
-    exists_footprint_meets_of_output_ne footprint program plusTwoPE
-      ({plusTwoInputWord j} : Set WordRef) determined
-      (plusTwoSpec.initial zeroInput)
-      (plusTwoSpec.initial oneInput)
-      (by simpa [plusTwoSpec, plusTwoInitialState] using
-        plusTwoInitialPERegisters_agree_outside zeroInput oneInput j agree)
-      final final' run run' (plusTwoOutputWord j) outside different
-  have vSame : v = plusTwoInputWord j := Set.mem_singleton_iff.mp inD
-  subst vSame
-  exact ⟨line, mem, s, s', inFootprint⟩
-
-
-/-! ### The concrete read footprint of a `.pe` line
+/-! ## 6. The concrete read footprint of a `.pe` line
 
 The hazard-event lowering of `ParsedIntegerStep` already resolves each source
 operand's direct accesses for the four PE cycles.  Its non-write events are the
@@ -914,56 +702,22 @@ def peLineSourceAccesses (expressions : List NormalizedExpr) (pe : PEId)
 /-- **The concrete read footprint of a line.**  For a `.pe` line it is the union
 of the access regions of the line's source operands; for a `nop` or `mv` line it
 is empty at the PE-register level. -/
-def plusTwoLineFootprint (line : InstructionLine) (state : State) : Set WordRef :=
+def lineReadFootprint (line : InstructionLine) (state : State) : Set WordRef :=
   match line with
   | .pe expressions =>
-      {w | ∃ access ∈ peLineSourceAccesses expressions plusTwoPE state,
+      {w | ∃ access ∈ peLineSourceAccesses expressions firstPE state,
         w ∈ accessRegion access}
   | _ => ∅
 
-theorem plusTwoLineFootprint_nop (count : {n : Nat // 0 < n})
+theorem lineReadFootprint_nop (count : {n : Nat // 0 < n})
     (wait : Option (Fin 256)) (state : State) :
-    plusTwoLineFootprint (.nop count wait) state = ∅ := rfl
+    lineReadFootprint (.nop count wait) state = ∅ := rfl
 
-theorem plusTwoLineFootprint_mem (expressions : List NormalizedExpr) (state : State)
+theorem lineReadFootprint_mem (expressions : List NormalizedExpr) (state : State)
     {w : WordRef} :
-    w ∈ plusTwoLineFootprint (.pe expressions) state ↔
-      ∃ access ∈ peLineSourceAccesses expressions plusTwoPE state, w ∈ accessRegion access :=
+    w ∈ lineReadFootprint (.pe expressions) state ↔
+      ∃ access ∈ peLineSourceAccesses expressions firstPE state, w ∈ accessRegion access :=
   Iff.rfl
-
-/-- **The residual, specialised to the concrete footprint.**  Every line commits
-the same PE-0 write list to two states that agree on the region its source
-operands resolve to.  §3–§4 discharge this for one prepared write and for a
-commit list; what remains is the composition over the line's four cycles and its
-producer stages, which must additionally track the forwarding, mask-register,
-PE-context, mask-directive and hazard-clock channels of the `.pe` step. -/
-def PlusTwoWriteDetermination : Prop :=
-  ∀ line, LineDeterminedAt plusTwoLineFootprint plusTwoPE line
-
-/-- **The concrete form of the headline reduction.**  A correct `2.plus-two`
-program has, for every input index `j`, a line whose *concrete* read footprint
-(the hazard-event lowering of its sources) contains the LM0 word of input `j`. -/
-theorem plusTwo_output_forces_concrete_read
-    (program : List InstructionLine)
-    (determined : ∀ line ∈ program, LineDeterminedAt plusTwoLineFootprint plusTwoPE line)
-    (correct : ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program)
-    (j : Fin 20) :
-    ∃ line ∈ program, ∃ s s' : State,
-      plusTwoInputWord j ∈ plusTwoLineFootprint line s ∨
-        plusTwoInputWord j ∈ plusTwoLineFootprint line s' :=
-  plusTwo_output_forces_footprint_meets plusTwoLineFootprint program determined correct j
-
-/-- The same reduction from the single named residual. -/
-theorem plusTwo_output_forces_concrete_read_of_determination
-    (determination : PlusTwoWriteDetermination)
-    (program : List InstructionLine)
-    (correct : ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program)
-    (j : Fin 20) :
-    ∃ line ∈ program, ∃ s s' : State,
-      plusTwoInputWord j ∈ plusTwoLineFootprint line s ∨
-        plusTwoInputWord j ∈ plusTwoLineFootprint line s' :=
-  plusTwo_output_forces_footprint_meets plusTwoLineFootprint program
-    (fun line _ => determination line) correct j
 
 /-! ### The executor bridge
 
@@ -985,88 +739,5 @@ theorem peRegisters_congr_of_commitList
     FilesAgreeOn R (next.peRegisters pe) (next'.peRegisters pe) := by
   rw [commit, commit']
   exact commitParsedMaskedWrites_congr_on _ _ writes R hAgree
-
-
-
-/-- **A program that never reads input `j` is incorrect.**  This is the
-contrapositive of the headline reduction in directly usable form: every correct
-`2.plus-two` program must contain, for every index `j`, a line whose read
-footprint contains the LM0 word of input `j`. -/
-theorem plusTwo_not_correct_of_footprint_avoids
-    (program : List InstructionLine)
-    (determined : ∀ line ∈ program, LineDeterminedAt plusTwoLineFootprint plusTwoPE line)
-    (j : Fin 20)
-    (avoids : ∀ line ∈ program, ∀ s s' : State,
-      plusTwoInputWord j ∉ plusTwoLineFootprint line s ∧
-        plusTwoInputWord j ∉ plusTwoLineFootprint line s') :
-    ¬ ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program := by
-  intro correct
-  obtain ⟨line, mem, s, s', meets⟩ :=
-    plusTwo_output_forces_concrete_read program determined correct j
-  rcases meets with inside | inside
-  · exact (avoids line mem s s').1 inside
-  · exact (avoids line mem s s').2 inside
-
-/-- **The counting remark.**  `2.plus-two` has twenty input words, and a correct
-program must read every one of them (previous theorem).  A `.pe` line's footprint
-is the union of at most `2 × 4` access regions of at most four words each, one
-per source operand and cycle, so this reduction alone does not bound the line
-count: the five-line floor still needs the computed-slot count of
-`PlusTwoBoundSix.lean` §5 composed with this input-parametric reduction.  The
-statement below records the exact shape of that composition: a program is
-correct only if, for every `j`, some line reads input `j`. -/
-theorem plusTwo_correct_imp_forall_input_read
-    (program : List InstructionLine)
-    (determined : ∀ line ∈ program, LineDeterminedAt plusTwoLineFootprint plusTwoPE line)
-    (correct : ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program) :
-    ∀ j : Fin 20, ∃ line ∈ program, ∃ s s' : State,
-      plusTwoInputWord j ∈ plusTwoLineFootprint line s ∨
-        plusTwoInputWord j ∈ plusTwoLineFootprint line s' :=
-  fun j => plusTwo_output_forces_concrete_read program determined correct j
-
-
-/-! ## 7. What is proved, and the exact residual
-
-**Proved here (no hypotheses).**
-
-* §1–§2: one direct access is one region of at most four words; reads are
-  unchanged outside it; a differing read bus exhibits a differing word in it.
-  Every integer source operand is a memory access, a fixed bus, or a forwarding
-  slot, and only the first reads PE-register words.
-* §3: a prepared write is the same record whenever its two source reads agree;
-  in particular its committed `data` bus is the same.
-* §4: committing the same write list preserves agreement on any word set.
-* §5: the program chain and its contrapositive.
-* §6: the `2.plus-two` instantiation.  Correctness of a program forces, for
-  every input index `j`, a line whose read footprint contains the LM0 word of
-  input `j`; a program that never reads input `j` is incorrect.
-
-**The single residual.**
-
-`PlusTwoWriteDetermination` (`∀ line, LineDeterminedAt plusTwoLineFootprint
-plusTwoPE line`): a successful line's committed PE-0 write list is a function of
-the words its sources read.  The kernel reduces the floor argument to this
-statement and nothing else.  Two things are needed to discharge it:
-
-1. *Composition over a line.*  §3 proves the prepared-write case and §4 the
-   commit-list case; a line's write list is the concatenation of its cycles'
-   prepared writes (`prepareParsedALUProducerLineCycles`,
-   `prepareParsedIntegerMatrixReadLineCycles`), so this is an induction over the
-   four cycles and the expression list.  The destination and mask selection of
-   each write are already fixed by `accesses`, hence independent of the reads.
-2. *Auxiliary channels.*  The `.pe` step also consults the forwarding slots,
-   the per-PE mask registers, the BAR/T context, the mask directive and the
-   hazard clock.  `plusTwoLineFootprint` covers only the PE-register words, so
-   the determination proof must also show that those channels agree, or be
-   restated over a richer invariant (forwarding agreement is itself produced by
-   the same reads, so this is a joint induction with the chain).
-
-**How the residual meets the floor.**  Combined with the slot count of
-`PlusTwoBoundSix.lean` §5, the residual says each of the twenty output words
-needs a line that reads its input word; the slot count says a line can compute
-at most four outputs and that creating the constant `2` costs computed slots.
-That composition — not this module — is the step that yields `LowerBound 6`.
-
-No `LowerBound 6` is claimed. -/
 
 end ProofsLean.MNCore

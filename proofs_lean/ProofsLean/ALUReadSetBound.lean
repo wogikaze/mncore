@@ -4,18 +4,15 @@ import ProofsLean.FootprintCoverage
 # The eight integer-ALU resolvers read only the row's source reads
 
 `ProofsLean/FootprintCoverage.lean` reduces the plain-ALU `.pe` line contract to
-the residual `PlusTwoLineFootprintCoversPreparedReads`, proves the per-row
+the coverage of `preparedListReadSet` by `lineReadFootprint`, proves the per-row
 reconciliation `sourceReadUpperBound_subset_hazardAccesses` between the hazard
-lowering and the executor's source lowerings, and machine-checks that the
-residual *as stated* is false (a `.zero` row's prepared read set contains its
-own destination, which its hazard footprint never reports).
+lowering and the executor's source lowerings, and machine-checks that coverage
+fails for `.zero` / `.immediate` rows (they read their own destination).
 
-This module completes the missing link.  The residual was only missing the
-eight-resolver read-set bound
+This module completes the link for `op = .alu` rows with the eight-resolver
+read-set bound
 `aluCycleReadSet registers expression control hasSingleLineMask cycle ⊆
- sourceReadUpperBound expression control.context.group ... control.context.tWord`
-for `op = .alu` rows; the `.zero` / `.immediate` rows are exactly the ones the
-residual cannot include.
+ sourceReadUpperBound expression control.context.group ... control.context.tWord`.
 
 ## 1. The eight resolvers
 
@@ -51,36 +48,30 @@ definition).  The destination resolutions only select the branch, and every read
 is one of the two `toParsedIntegerInput?` / `toIntegerMaskSourceAccess?` results
 on a member of `expression.sources`.
 
-## 2. The repaired residual
+## 2. The coverage statement for `.alu` rows
 
-`preparedListReadSet_subset_plusTwoLineFootprint` composes the cycle bound with
+`preparedListReadSet_subset_lineReadFootprint` composes the cycle bound with
 `sourceReadUpperBound_subset_hazardAccesses` and
 `hazardAccesses_subset_lineSourceAccesses` to obtain
 
 ```
-preparedListReadSet ... ⊆ plusTwoLineFootprint (.pe expressions) state
+preparedListReadSet ... ⊆ lineReadFootprint (.pe expressions) state
 ```
 
 for every `.pe` line whose rows are all `.alu` rows with addressable
-`expression.sources ++ expression.destinations`.  The plainness hypothesis
-`(map toParsed expressions).all parsedExprIsPlainIntegerALU = true` is carried
-along, as in `PlusTwoLineFootprintCoversPreparedReads`.
-`PlusTwoALULineFootprintCoversPreparedReads` packages the statement and is
-proved unconditionally in `plusTwoALULineFootprintCoversPreparedReads`.
+`expression.sources ++ expression.destinations`; it is packaged as
+`ALULineFootprintCoversPreparedReads` and proved in
+`aluLineFootprintCoversPreparedReads`.
 
-## 3. The unconditional plus-two chain
+## 3. The line contract
 
-`plain_pe_lineDeterminedAtChan_concrete_of_aluRows` feeds the repaired residual
-into `pepreparedListCongruent_plain`, `pepreparedListCongruentStrong_plain` and
-`plain_pe_channelFrameOn_of_prepared`, giving the `.pe` line contract at the
-concrete footprint.  Together with the unconditional `nop` / `mv` leaves this
-discharges the new line class `DischargedALULine`, and yields
-
-* `plusTwoWriteDeterminationChan_of_aluRows : PlusTwoWriteDeterminationChan`
-  for programs all of whose lines are `nop`, `mv`, or plain-ALU `.pe` lines with
-  `.alu` rows and addressable operands (no residual premise), and
-* `plusTwo_not_correct_of_concrete_footprint_avoids_chan_of_aluRows`:
-  such a program is incorrect whenever it never reads input `j`.
+`plain_pe_lineDeterminedAtChan_concrete_of_aluRows` feeds that coverage into
+`pepreparedListCongruent_plain`, `pepreparedListCongruentStrong_plain` and
+`plain_pe_channelFrameOn_of_prepared`, giving the channel-aware contract
+`LineDeterminedAtChan lineReadFootprint firstPE` for such lines.  With the
+`nop` / `mv` leaves this discharges every line of the class `DischargedALULine`
+(`lineDeterminedAtChan_of_aluRows`), so `execute_agreeOutside_of_determined_chan`
+applies to every program built from those lines.
 
 No `sorry`, no `admit`, no `native_decide`, no new axioms, no existing module
 edited.
@@ -306,7 +297,6 @@ theorem maskedListReads_subset_sourceReadUpperBound
                   destinations := [d], flush := flush, text := text }
                 registers directive hasSingleLineMask group l2b l1b mab pe cycle bar0 bar1
                 tWord name parsedPrecision f g rfl head hd
-
 
 /-- **Resolver 3** (`parsedIntegerMaskExprAccessesInLine?`, the mask-register
 write): its two sources are `toIntegerMaskSourceAccess?` results on members of
@@ -1055,16 +1045,16 @@ theorem aluCycleReadSet_subset_sourceReadUpperBound
               control.context.bar0 control.context.bar1 control.context.tWord name
               parsedPrecision f g h accesses h1 hw
 
-/-! ## The repaired residual, and the unconditional plus-two chain -/
+/-! ## The coverage statement and the line contract for `.alu` rows -/
 
 /-- **The repaired per-line residual.**  If every row of a `.pe` line is an
 `.alu` row whose source and destination operands are all addressable, then the
 words the integer-stage preparation reads are covered by the line's concrete
-hazard-event footprint.  This is `PlusTwoLineFootprintCoversPreparedReads`
+hazard-event footprint.  This is the coverage statement
 restricted to the rows where it is true: the `.zero` / `.immediate` rows are
 excluded, and addressability is what makes the hazard lowering's row-level
 `mapM` succeed (`sourceReadUpperBound_subset_hazardAccesses`). -/
-theorem preparedListReadSet_subset_plusTwoLineFootprint
+theorem preparedListReadSet_subset_lineReadFootprint
     (expressions : List NormalizedExpr)
     (plain : (expressions.map NormalizedExpr.toParsed).all parsedExprIsPlainIntegerALU = true)
     (rows : ∀ expression ∈ expressions.map NormalizedExpr.toParsed,
@@ -1072,37 +1062,37 @@ theorem preparedListReadSet_subset_plusTwoLineFootprint
         (expression.sources ++ expression.destinations).all
           ParsedOperand.directMemoryAddressModeValid = true)
     (state : State) :
-    preparedListReadSet (state.peRegisters plusTwoPE).maskRegisters
+    preparedListReadSet (state.peRegisters firstPE).maskRegisters
       ((expressions.map NormalizedExpr.toParsed).filter parsedExprIsIntegerMatrixReadStageInput)
-      (parsedPEHazardControl state plusTwoPE) ⊆
-    plusTwoLineFootprint (.pe expressions) state := by
+      (parsedPEHazardControl state firstPE) ⊆
+    lineReadFootprint (.pe expressions) state := by
   intro w hw
   simp only [preparedListReadSet, Set.mem_ofPred_eq] at hw
   obtain ⟨expression, member, hread⟩ := hw
   have memberAll : expression ∈ expressions.map NormalizedExpr.toParsed :=
-    List.mem_of_mem_filter member
+    (List.mem_filter.mp member).1
   obtain ⟨halu, haddr⟩ := rows expression memberAll
   simp only [parsedExpressionReadSet, Set.mem_ofPred_eq] at hread
   obtain ⟨cycle, _hcycle, hcycleRead⟩ := hread
   have upper := aluCycleReadSet_subset_sourceReadUpperBound
-    (state.peRegisters plusTwoPE).maskRegisters expression
-    (parsedPEHazardControl state plusTwoPE)
+    (state.peRegisters firstPE).maskRegisters expression
+    (parsedPEHazardControl state firstPE)
     (((expressions.map NormalizedExpr.toParsed).filter
       parsedExprIsIntegerMatrixReadStageInput).any parsedExprHasSingleLineWriteMask)
     cycle halu
   have hazard := sourceReadUpperBound_subset_hazardAccesses expression
-    (parsedPEHazardControl state plusTwoPE) haddr (upper hcycleRead)
+    (parsedPEHazardControl state firstPE) haddr (upper hcycleRead)
   obtain ⟨access, haccess, hwacc⟩ := hazard
   have lineMem : access ∈ lineSourceAccesses (expressions.map NormalizedExpr.toParsed)
-      (parsedPEHazardControl state plusTwoPE) :=
+      (parsedPEHazardControl state firstPE) :=
     hazardAccesses_subset_lineSourceAccesses _ _ memberAll haccess
-  exact (plusTwoLineFootprint_pe expressions state).mpr ⟨access, lineMem, hwacc⟩
+  exact (lineReadFootprint_pe expressions state).mpr ⟨access, lineMem, hwacc⟩
 
 /-- **The repaired residual, unconditionally.**  Every plain `.pe` line all of
 whose rows are `.alu` rows with addressable operands has its prepared read set
 covered by its concrete hazard-event footprint.  This is the statement that
-`PlusTwoLineFootprintCoversPreparedReads` was missing. -/
-def PlusTwoALULineFootprintCoversPreparedReads : Prop :=
+the coverage statement was missing. -/
+def ALULineFootprintCoversPreparedReads : Prop :=
   ∀ (expressions : List NormalizedExpr),
     (expressions.map NormalizedExpr.toParsed).all parsedExprIsPlainIntegerALU = true →
     (∀ expression ∈ expressions.map NormalizedExpr.toParsed,
@@ -1110,21 +1100,21 @@ def PlusTwoALULineFootprintCoversPreparedReads : Prop :=
         (expression.sources ++ expression.destinations).all
           ParsedOperand.directMemoryAddressModeValid = true) →
     ∀ state : State,
-      preparedListReadSet (state.peRegisters plusTwoPE).maskRegisters
+      preparedListReadSet (state.peRegisters firstPE).maskRegisters
         ((expressions.map NormalizedExpr.toParsed).filter
           parsedExprIsIntegerMatrixReadStageInput)
-        (parsedPEHazardControl state plusTwoPE) ⊆
-      plusTwoLineFootprint (.pe expressions) state
+        (parsedPEHazardControl state firstPE) ⊆
+      lineReadFootprint (.pe expressions) state
 
 /-- **The repaired residual holds unconditionally.** -/
-theorem plusTwoALULineFootprintCoversPreparedReads :
-    PlusTwoALULineFootprintCoversPreparedReads :=
+theorem aluLineFootprintCoversPreparedReads :
+    ALULineFootprintCoversPreparedReads :=
   fun expressions _plain rows state =>
-    preparedListReadSet_subset_plusTwoLineFootprint expressions _plain rows state
+    preparedListReadSet_subset_lineReadFootprint expressions _plain rows state
 
 /-- **The `.pe` line contract for `alu` rows**, at the concrete footprint,
 unconditionally: the coverage part is discharged by
-`preparedListReadSet_subset_plusTwoLineFootprint`, the frame by the bank-aware
+`preparedListReadSet_subset_lineReadFootprint`, the frame by the bank-aware
 frame of `ChannelResiduals.lean`. -/
 theorem plain_pe_lineDeterminedAtChan_concrete_of_aluRows
     (expressions : List NormalizedExpr)
@@ -1133,19 +1123,19 @@ theorem plain_pe_lineDeterminedAtChan_concrete_of_aluRows
       (∃ name p f g, expression.op = .alu name p f g) ∧
         (expression.sources ++ expression.destinations).all
           ParsedOperand.directMemoryAddressModeValid = true) :
-    LineDeterminedAtChan plusTwoLineFootprint plusTwoPE (.pe expressions) := by
-  have covers : ∀ (s s' : State), ChanAgree plusTwoPE s s' →
-      preparedListReadSet ((s.peRegisters plusTwoPE)).maskRegisters
+    LineDeterminedAtChan lineReadFootprint firstPE (.pe expressions) := by
+  have covers : ∀ (s s' : State), ChanAgree firstPE s s' →
+      preparedListReadSet ((s.peRegisters firstPE)).maskRegisters
         ((expressions.map NormalizedExpr.toParsed).filter
           parsedExprIsIntegerMatrixReadStageInput)
-        (parsedPEHazardControl s plusTwoPE) ⊆
-      plusTwoLineFootprint (.pe expressions) s ∪ plusTwoLineFootprint (.pe expressions) s' :=
+        (parsedPEHazardControl s firstPE) ⊆
+      lineReadFootprint (.pe expressions) s ∪ lineReadFootprint (.pe expressions) s' :=
     fun s _s' _chan w hw =>
-      Or.inl (preparedListReadSet_subset_plusTwoLineFootprint expressions plain rows s hw)
-  exact plain_pe_lineDeterminedAtChan_of_preparedOn plusTwoLineFootprint expressions plain
-    (pepreparedListCongruent_plain plusTwoLineFootprint expressions plain covers)
-    (plain_pe_channelFrameOn_of_prepared plusTwoLineFootprint expressions plain
-      (pepreparedListCongruentStrong_plain plusTwoLineFootprint expressions plain covers)
+      Or.inl (preparedListReadSet_subset_lineReadFootprint expressions plain rows s hw)
+  exact plain_pe_lineDeterminedAtChan_of_preparedOn lineReadFootprint expressions plain
+    (pepreparedListCongruent_plain lineReadFootprint expressions plain covers)
+    (plain_pe_channelFrameOn_of_prepared lineReadFootprint expressions plain
+      (pepreparedListCongruentStrong_plain lineReadFootprint expressions plain covers)
       covers)
 
 /-- The line classes discharged without further executor analysis and without
@@ -1167,32 +1157,10 @@ def DischargedALULine (line : InstructionLine) : Prop :=
 concrete footprint, with no residual premise. -/
 theorem lineDeterminedAtChan_of_aluRows
     (line : InstructionLine) (discharged : DischargedALULine line) :
-    LineDeterminedAtChan plusTwoLineFootprint plusTwoPE line := by
+    LineDeterminedAtChan lineReadFootprint firstPE line := by
   rcases discharged with ⟨count, wait, rfl⟩ | ⟨transfer, rfl⟩ | ⟨expressions, rfl, plain, rows⟩
-  · exact nop_lineDeterminedAtChan plusTwoLineFootprint count wait
-  · exact mv_lineDeterminedAtChan plusTwoLineFootprint transfer
+  · exact nop_lineDeterminedAtChan lineReadFootprint count wait
+  · exact mv_lineDeterminedAtChan lineReadFootprint transfer
   · exact plain_pe_lineDeterminedAtChan_concrete_of_aluRows expressions plain rows
-
-/-- **`PlusTwoWriteDeterminationChan` for `alu`-row programs, unconditionally.**
-The old coverage residual has been replaced by the discharged residual
-`PlusTwoALULineFootprintCoversPreparedReads`. -/
-theorem plusTwoWriteDeterminationChan_of_aluRows
-    (all : ∀ line, DischargedALULine line) :
-    PlusTwoWriteDeterminationChan :=
-  fun line => lineDeterminedAtChan_of_aluRows line (all line)
-
-/-- **End-to-end: a program of `nop` / `mv` / `alu`-row `.pe` lines that never
-reads input `j` is incorrect**, at the concrete footprint and the channel-aware
-contract, with no residual premise. -/
-theorem plusTwo_not_correct_of_concrete_footprint_avoids_chan_of_aluRows
-    (program : List InstructionLine)
-    (discharged : ∀ line ∈ program, DischargedALULine line)
-    (j : Fin 20)
-    (avoids : ∀ line ∈ program, ∀ s s' : State,
-      plusTwoInputWord j ∉ plusTwoLineFootprint line s ∧
-        plusTwoInputWord j ∉ plusTwoLineFootprint line s') :
-    ¬ ProofsLean.Correct plusTwoSealedMachine plusTwoSpec program :=
-  plusTwo_not_correct_of_concrete_footprint_avoids_chan program
-    (fun line member => lineDeterminedAtChan_of_aluRows line (discharged line member)) j avoids
 
 end ProofsLean.MNCore

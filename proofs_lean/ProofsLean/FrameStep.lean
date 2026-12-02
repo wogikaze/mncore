@@ -838,7 +838,7 @@ theorem executeIntegerProducerInstructionLine_accepted_of_ok
     (line : InstructionLine) (state next : State)
     (success : executeIntegerProducerInstructionLine line state = .ok next) :
     checkParsedTopLine line.toParsed = true := by
-  by_contra h
+  refine Classical.byContradiction fun h => ?_
   have rejected : checkParsedTopLine line.toParsed = false := by simpa using h
   unfold executeIntegerProducerInstructionLine at success
   simp [rejected] at success

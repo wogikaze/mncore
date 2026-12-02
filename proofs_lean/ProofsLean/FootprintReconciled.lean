@@ -119,8 +119,9 @@ theorem SameOtherFields.refl (a : State) : SameOtherFields a a := by
 
 theorem SameOtherFields.trans {a b c : State} (hab : SameOtherFields a b)
     (hbc : SameOtherFields b c) : SameOtherFields a c := by
-  unfold SameOtherFields at *
-  aesop
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩ := hab
+  obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13⟩ := hbc
+  exact ⟨a1.trans b1, a2.trans b2, a3.trans b3, a4.trans b4, a5.trans b5, a6.trans b6, a7.trans b7, a8.trans b8, a9.trans b9, a10.trans b10, a11.trans b11, a12.trans b12, a13.trans b13⟩
 
 /-- The per-PE core only writes PE registers, forwarding, forwarding validity
 and the PE context. This holds for an arbitrary expression list. -/
