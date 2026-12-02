@@ -1,6 +1,6 @@
 # Rust シミュレータのスループット
 
-Rust シミュレータ（`simulator/core`）と公式エミュレータの実行速度を、`fx_export` の MNIST 学習 1 step で測った。
+Rust シミュレータ（`simulator/core`）と公式エミュレータの実行速度を、`graph_compiler` の MNIST 学習 1 step で測った。
 PE ローカルの高速パスと rayon による PE 並列を入れた現在のコードでは、1 スレッドで約 5.7 倍、6 スレッドで約 11 倍速い。
 
 ## 測定結果
@@ -21,14 +21,14 @@ Rust 側のパースも計時ループの外で 1 回だけ行う。
 
 ## 対象としたプログラム
 
-`fx_export` の MNIST MLP（1024 → 16 → 16）の 1 学習ステップ。
+`graph_compiler` の MNIST MLP（1024 → 16 → 16）の 1 学習ステップ。
 forward、backward、SGD によるパラメータ更新を含み、loss は `--ignore loss` で除外した。
 出力は勾配と更新後のパラメータ 9 本である。
 
 ```sh
 python3 haribote_graph_compiler.py export /tmp/train_step --example train_step --ignore loss
 python3 - <<'PY'
-from fx_export.compile import generate_vsm_from_onnx
+from graph_compiler.compile import generate_vsm_from_onnx
 open('/tmp/train_step/train_step.vsm', 'w').write(
     generate_vsm_from_onnx('/tmp/train_step/mn_model.onnx'))
 PY

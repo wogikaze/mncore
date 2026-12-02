@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
 ASSEMBLER = REPO / "judge/judge-py/mncore2_emuenv/assemble3"
-MANUAL_MV_SOURCES = sorted((REPO / "docs/mncore_llm/chapters/ch03").glob("section-3.5.8.*.md"))
+MANUAL_MV_SOURCES = sorted((REPO / "docs/sdm/chapters/ch03").glob("section-3.5.8.*.md"))
 CASES = {
     "nop_zero": ("nop/0\n", True, 0),
     "nop_one": ("nop/1\n", True, 1),

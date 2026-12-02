@@ -2,12 +2,12 @@ import os, sys
 sys.path.insert(0, '.')
 import numpy as np, torch
 from torchvision import datasets
-from fx_export.train import SimpleNN1024, get_mnist_transform, init_globals
-from fx_export.export import export_function
-from fx_export.mncore_transform import transform_to_mncore
-from fx_export.compile import generate_vsm_from_onnx
-from fx_export.mncore_utils import assemble_vsm, extract_addresses_from_onnx
-from fx_export.traincpp import train_emu, get_emu_output_info
+from graph_compiler.train import SimpleNN1024, get_mnist_transform, init_globals
+from graph_compiler.export import export_function
+from graph_compiler.mncore_transform import transform_to_mncore
+from graph_compiler.compile import generate_vsm_from_onnx
+from graph_compiler.mncore_utils import assemble_vsm, extract_addresses_from_onnx
+from graph_compiler.traincpp import train_emu, get_emu_output_info
 
 HERE='simulator/core/experiments/mnist-gpu'
 ref=np.load(f'{HERE}/reference.npz')
@@ -15,7 +15,7 @@ model=SimpleNN1024()
 model.load_state_dict({k:torch.from_numpy(np.array(v)) for k,v in {
  'fc1.weight':ref['init_fc1.weight'],'fc1.bias':ref['init_fc1.bias'],
  'fc2.weight':ref['init_fc2.weight'],'fc2.bias':ref['init_fc2.bias']}.items()})
-import fx_export.train as T
+import graph_compiler.train as T
 T.model=model
 T.optimizer=torch.optim.SGD(model.parameters(), lr=0.01)
 T.criterion=torch.nn.CrossEntropyLoss()

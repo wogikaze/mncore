@@ -7,17 +7,17 @@ import os
 import sys
 
 # モジュール化されたインポート
-from fx_export.train import (
+from graph_compiler.train import (
     get_example_function_and_inputs,
     train_model,
     DEFAULT_BATCH_SIZE,
 )
-from fx_export.export import export_function
-from fx_export.compile import generate_code_from_onnx
-from fx_export.test import check_cpp_outputs, run_multiple_tests, parse_cpp_output_info
-from fx_export.build_unit_tests import build_unit_tests
-from fx_export.mncore_transform import transform_to_mncore
-from fx_export.traincpp import train_model_cpp
+from graph_compiler.export import export_function
+from graph_compiler.compile import generate_code_from_onnx
+from graph_compiler.test import check_cpp_outputs, run_multiple_tests, parse_cpp_output_info
+from graph_compiler.build_unit_tests import build_unit_tests
+from graph_compiler.mncore_transform import transform_to_mncore
+from graph_compiler.traincpp import train_model_cpp
 
 
 def main():

@@ -14,9 +14,9 @@
 - 1行に詰めるには、`PE命令の同時発行条件` と `operand制約` の理解が必須。
 
 関連マニュアル:
-- `docs/mncore_llm/chapters/ch03/section-3.6.4__並列実行条件__66b35ffe.md`
-- `docs/mncore_llm/chapters/ch03/section-3.6.1.6__m-LM0ベースアドレスレジスタ書き込みを除く__66b35ffe.md`
-- `docs/mncore_llm/chapters/ch03/section-3.6.1.8__n-LM1ベースアドレスレジスタ書き込みを除く__66b35ffe.md`
+- `docs/sdm/chapters/ch03/section-3.6.4__並列実行条件__66b35ffe.md`
+- `docs/sdm/chapters/ch03/section-3.6.1.6__m-LM0ベースアドレスレジスタ書き込みを除く__66b35ffe.md`
+- `docs/sdm/chapters/ch03/section-3.6.1.8__n-LM1ベースアドレスレジスタ書き込みを除く__66b35ffe.md`
 
 ## 2. ブログ由来の重要パターン
 
@@ -32,9 +32,9 @@
 - フォワーディング種別（`aluf` / `mauf`）は命令ごとに異なるので、実機能確認が必要。
 
 関連マニュアル:
-- `docs/mncore_llm/chapters/ch03/section-3.6.1.15__mauf-MAU演算結果フォワーディング__66b35ffe.md`
-- `docs/mncore_llm/chapters/ch03/section-3.6.1.16__aluf-ALU演算結果フォワーディング__66b35ffe.md`
-- `docs/mncore_llm/chapters/ch03/section-3.6.12.5__passa-コピー命令__66b35fff.md`
+- `docs/sdm/chapters/ch03/section-3.6.1.15__mauf-MAU演算結果フォワーディング__66b35ffe.md`
+- `docs/sdm/chapters/ch03/section-3.6.1.16__aluf-ALU演算結果フォワーディング__66b35ffe.md`
+- `docs/sdm/chapters/ch03/section-3.6.12.5__passa-コピー命令__66b35fff.md`
 
 ### 2.3 ビット表現・数値表現を跨いだ変換
 
@@ -43,9 +43,9 @@
 - `[推定]` 「命令が無いから不可」ではなく、等価変形を先に探す。
 
 関連マニュアル:
-- `docs/mncore_llm/chapters/ch03/section-3.6.12.3__imm-即値命令__66b35fff.md`
-- `docs/mncore_llm/chapters/ch03/section-3.6.12__ALU命令式__66b35fff.md`
-- `docs/mncore_llm/chapters/ch04/section-4.3__ベクトル積和演算__66c8adb8.md`
+- `docs/sdm/chapters/ch03/section-3.6.12.3__imm-即値命令__66b35fff.md`
+- `docs/sdm/chapters/ch03/section-3.6.12__ALU命令式__66b35fff.md`
+- `docs/sdm/chapters/ch04/section-4.3__ベクトル積和演算__66c8adb8.md`
 
 ### 2.4 許容誤差を使った近似戦略
 

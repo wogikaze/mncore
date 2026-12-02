@@ -12,7 +12,7 @@ from onnx import shape_inference, TensorProto
 from dataclasses import dataclass
 from typing import Dict, List, Any, Tuple, Optional
 from collections import OrderedDict, defaultdict
-from fx_export.operators import get_operator
+from graph_compiler.operators import get_operator
 
 # ============= Export関連の関数 =============
 

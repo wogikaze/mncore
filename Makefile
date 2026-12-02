@@ -109,7 +109,7 @@ mypy:
 	@echo "======================================"
 	@echo "Running mypy type checking..."
 	@echo "======================================"
-	mypy *.py fx_export/
+	mypy *.py graph_compiler/
 
 # 生成されたファイルのクリーンアップ
 clean:

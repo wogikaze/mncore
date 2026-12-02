@@ -356,7 +356,7 @@ def check_cpp_outputs(cpp_file, expected_outputs_list, all_inputs_list, exit_on_
 
 
 # ==================== Autogradベースのエクスポート関数 ====================
-# 以下のコードは3_fx_export_graph_autograd.pyから移植されました
+# 以下のコードは3_graph_compiler_graph_autograd.pyから移植されました
 
 def run_multiple_tests(test_paths, onnx_filename="model.onnx", force_continue=False):
     """複数のunit testを実行してサマリーを表示

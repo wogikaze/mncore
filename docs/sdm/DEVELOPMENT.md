@@ -3,13 +3,13 @@
 ## Regenerate
 
 ```bash
-python docs/scripts/organize_mncore_docs.py <cosense-export.json>
+python docs/build_sdm.py <cosense-export.json>
 ```
 
 ## Input/Output
 
 - Input: the Cosense JSON export of https://scrapbox.io/mncore (first argument; only chapter and numbered section pages are kept)
-- Output root: `docs/mncore_llm`
+- Output root: `docs/sdm`
 
 ## Output Details
 

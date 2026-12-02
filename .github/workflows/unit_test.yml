@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
-      - 'fx_export/**'
+      - 'graph_compiler/**'
       - 'haribote_graph_compiler.py'
       - 'requirements.txt'
       - 'setup_judge.sh'
@@ -55,7 +55,7 @@ jobs:
       id: cache-key
       run: |
         # Generate a hash of relevant source files for cache key
-        HASH=$(find fx_export -type f -name "*.py" -exec sha256sum {} \; | sha256sum | cut -d' ' -f1)
+        HASH=$(find graph_compiler -type f -name "*.py" -exec sha256sum {} \; | sha256sum | cut -d' ' -f1)
         echo "source-hash=$HASH" >> $GITHUB_OUTPUT
     
     - name: Cache PR branch unit tests

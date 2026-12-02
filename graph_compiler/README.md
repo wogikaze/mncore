@@ -1,4 +1,4 @@
-# fx_export（教材のグラフコンパイラ）
+# graph_compiler（教材のグラフコンパイラ）
 
 PFN の教材『MN-Coreグラフコンパイラを自作して MNIST を学習させよう！』のグラフコンパイラです。
 PyTorch で書いた MLP の推論・学習ステップを ONNX に export し、MN-Core 2 の VSM（と検証用の Python / C++）に compile します。
@@ -10,7 +10,7 @@ PyTorch で書いた MLP の推論・学習ステップを ONNX に export し�
 | `compile.py`、`operators/` | ONNX のノードごとに VSM・Python・C++ を生成する |
 | `build_unit_tests.py`、`test.py` | グラフを演算ごとの単体テストに分解して、公式 judge で確かめる |
 | `testcases/` | 単体テストが演算に対応づける MN-Core Challenge のテストケース |
-| `tools/assembler`、`tools/emulator` | 公式アセンブラとエミュレータを docker で単体実行するラッパー |
+| `cpp/matrix_operations.hpp` | 生成した C++ が使う行列演算のヘッダ（出力先にコピーする） |
 
 ```bash
 ./haribote_graph_compiler.py et                       # 学習ステップを export・compile・検証する

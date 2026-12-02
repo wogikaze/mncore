@@ -386,7 +386,7 @@ def assemble_vsm(vsm_path: str, asm_path: str, assembler_path: Optional[str] = N
     else:
         # Linux環境では直接実行
         if assembler_path is None:
-            # fx_export/ ディレクトリから2つ上の mnist/ ディレクトリ
+            # graph_compiler/ ディレクトリから2つ上の mnist/ ディレクトリ
             mnist_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             assembler_path = os.path.join(mnist_root, "judge/judge-py/mncore2_emuenv/assemble3")
         result = subprocess.run(
@@ -430,7 +430,7 @@ def run_emulator(commands: str, emulator_path: Optional[str] = None) -> str:
     else:
         # Linux環境では直接実行
         if emulator_path is None:
-            # fx_export/ ディレクトリから2つ上の mnist/ ディレクトリ
+            # graph_compiler/ ディレクトリから2つ上の mnist/ ディレクトリ
             mnist_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             emulator_path = os.path.join(mnist_root, "judge/judge-py/mncore2_emuenv/gpfn3_package_main")
         if not os.path.exists(emulator_path):
@@ -464,7 +464,7 @@ def prepare_mncore2_workspace(vsm_path: str, work_dir: str, assembler_path: Opti
     
     # アセンブラのパスを決定
     if assembler_path is None:
-        # fx_export/ ディレクトリから2つ上の mnist/ ディレクトリ
+        # graph_compiler/ ディレクトリから2つ上の mnist/ ディレクトリ
         mnist_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         assembler_path = os.path.join(mnist_root, "judge/judge-py/mncore2_emuenv/assemble3")
     if not os.path.exists(assembler_path):

@@ -117,7 +117,7 @@
 
 ## 5. 作業の進め方
 
-- スケジュールは Python で生成した（`docs/scripts/p48_schedule.py`）。
+- スケジュールは Python で生成した（`docs/p48_schedule.py`）。
   各行の命令をステップ番号つきで並べ、アドレスはこのスクリプトで計算する。
 - 生成した解答は、毎回次の3つで確かめた。
   - シミュレータ（`simulator/core` の `viz_trace`）：数値と、ハザードの違反。

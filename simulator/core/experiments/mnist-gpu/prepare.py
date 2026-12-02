@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Build the DRAM images for running fx_export's MNIST train step on the GPU.
+"""Build the DRAM images for running graph_compiler's MNIST train step on the GPU.
 
-The layout is the one `fx_export.mncore_utils.generate_vsm_input_commands`
+The layout is the one `graph_compiler.mncore_utils.generate_vsm_input_commands`
 writes: flatten the tensor, split it into four equal chunks, pack two float32
 values per long word (first value in the high half), and place chunk g at
 `base_addr` of DRAM group g.
@@ -28,7 +28,7 @@ import torch
 
 from torchvision import datasets
 
-from fx_export.train import SimpleNN1024, get_mnist_transform
+from graph_compiler.train import SimpleNN1024, get_mnist_transform
 
 DRAM_LONGS = 264064
 GROUPS = 4

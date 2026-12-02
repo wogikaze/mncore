@@ -1,6 +1,6 @@
 # GPU 命令カバレッジ
 
-対象は `docs/mncore_llm` の SDM 3.6 にある PE 命令式。
+対象は `docs/sdm` の SDM 3.6 にある PE 命令式。
 CPU の `Sim` と GPU の `gpu_run_program` が同じ VSM を実行し、最終状態が一致することを基準にする。
 
 ## 現状

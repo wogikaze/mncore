@@ -9,7 +9,7 @@ import onnx
 from onnx import helper
 import os
 import sys
-from fx_export.operators import get_operator, OPERATOR_REGISTRY, get_default_layout
+from graph_compiler.operators import get_operator, OPERATOR_REGISTRY, get_default_layout
 
 
 def get_type_from_graph(graph: onnx.GraphProto, tensor_name: str) -> int:
@@ -975,7 +975,7 @@ def transform_to_mncore(input_onnx_path: str, output_onnx_path: str) -> None:
             else:
                 # その他の未知のオペレーターはエラー
                 raise ValueError(f"Unknown operator '{node.op_type}' found in ONNX graph. "
-                                f"Please implement the operator in fx_export/operators/.")
+                                f"Please implement the operator in graph_compiler/operators/.")
             continue
         
         # オペレータークラスを取得

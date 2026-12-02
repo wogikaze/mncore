@@ -30,8 +30,8 @@ def get_cpp_headers() -> List[str]:
 
 def copy_matrix_operations_header(output_dir: str) -> str:
     """matrix_operations.hppを出力ディレクトリにコピーする"""
-    # fx_export/tools/ にある matrix_operations.hpp へのパス
-    src_path: str = os.path.join(os.path.dirname(__file__), "tools", "matrix_operations.hpp")
+    # graph_compiler/cpp/ にある matrix_operations.hpp へのパス
+    src_path: str = os.path.join(os.path.dirname(__file__), "cpp", "matrix_operations.hpp")
     dst_path: str = os.path.join(output_dir, "matrix_operations.hpp")
     shutil.copy2(src_path, dst_path)
     return dst_path

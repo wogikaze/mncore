@@ -1,6 +1,6 @@
 # GPU で MNIST train step を回す
 
-`fx_export` が生成する `train_step` VSM を CUDA Graph で繰り返し実行し、
+`graph_compiler` が生成する `train_step` VSM を CUDA Graph で繰り返し実行し、
 MNIST を 100 epoch 学習するための実験ディレクトリ。
 
 ## 結果（2026-10-20）
@@ -32,7 +32,7 @@ block-float（pseudo-single）で、256 項の和で桁落ちするため。学�
 
 1. `simulator/core` の `--replay`: capture 中に `cuCtxSynchronize` が呼ばれて落ちていた。
    capture 中だけ `sync` を no-op にした（`gpu.rs`）。
-2. `fx_export/operators/gemm_impls/gemm_tra_16_256_16.py`: 行列レジスタ X4 を
+2. `graph_compiler/operators/gemm_impls/gemm_tra_16_256_16.py`: 行列レジスタ X4 を
    書かずに読んでいた。前段の forward が残した値が入り、fc2_weight の勾配が
    全要素 ~12,370 に飽和していた（1 step で fc2.weight が -123 になる）。
    Gemm の冒頭で X/Y をゼロクリアする。

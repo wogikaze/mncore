@@ -6,7 +6,7 @@ What this script does:
 2. Create `problems/<index>.<name>/` directories.
 3. Fetch each problem page and write `problem.md`.
 4. Fetch each `testcase.vsm` from the challenge site.
-5. If testcase fetch fails, fallback to `fx_export/testcases/<slug>.vsm` if available.
+5. If testcase fetch fails, fallback to `graph_compiler/testcases/<slug>.vsm` if available.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ except ImportError:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT_ROOT = REPO_ROOT / "problems"
-DEFAULT_TESTCASE_CACHE = REPO_ROOT / "fx_export" / "testcases"
+DEFAULT_TESTCASE_CACHE = REPO_ROOT / "graph_compiler" / "testcases"
 
 
 @dataclass(frozen=True)

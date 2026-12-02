@@ -1,4 +1,4 @@
-# mncore_llm
+# SDM（MN-Core 2 ソフトウェア開発マニュアル）
 
 MN-Core 2 ソフトウェア開発マニュアル（https://scrapbox.io/mncore の章と節のページ）を、Cosense JSON Export から LLM/開発者向けに再編成したドキュメント群。
 

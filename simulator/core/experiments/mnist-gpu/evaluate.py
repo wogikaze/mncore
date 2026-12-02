@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from torchvision import datasets
 
-from fx_export.train import SimpleNN1024, get_mnist_transform
+from graph_compiler.train import SimpleNN1024, get_mnist_transform
 
 GROUPS = 4
 DRAM_LONGS = 264064

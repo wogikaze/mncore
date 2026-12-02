@@ -1,7 +1,7 @@
 # SDM 3.6.4 issue-rule audit
 
 This is a source-level comparison of the manual section
-`docs/mncore_llm/chapters/ch03/section-3.6.4__並列実行条件__66b35ffe.md`
+`docs/sdm/chapters/ch03/section-3.6.4__並列実行条件__66b35ffe.md`
 with `simulator/core/src/issue.rs` and its Lean mirror in
 `ProofsLean/Issue.lean`. It records what the current checker models and where
 it is narrower than, or does not model, the manual. Passing this audit is not

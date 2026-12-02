@@ -5,7 +5,7 @@ on:
     branches:
       - master
     paths:
-      - 'fx_export/**'
+      - 'graph_compiler/**'
       - 'haribote_graph_compiler.py'
       - 'requirements.txt'
       - 'setup_judge.sh'

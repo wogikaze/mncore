@@ -12,7 +12,7 @@ from typing import Iterable
 
 # The Cosense JSON export of https://scrapbox.io/mncore (not kept in the repository: it holds the
 # whole project, including pages that are not the manual). Pass its path as the first argument.
-OUT_DIR = Path("docs/mncore_llm")
+OUT_DIR = Path("docs/sdm")
 
 RE_CHAPTER_TITLE = re.compile(r"^第\s*([0-9]+)章\s*(.+)$")
 RE_NUMBERED = re.compile(r"^(\d+\.\d+(?:\.\d+)*)(?:\s*|\u3000*)(.*)$")
@@ -227,7 +227,7 @@ def main() -> None:
 
     # Root README
     readme_lines = [
-        "# mncore_llm",
+        "# SDM（MN-Core 2 ソフトウェア開発マニュアル）",
         "",
         "MN-Core 2 ソフトウェア開発マニュアル（https://scrapbox.io/mncore の章と節のページ）を、Cosense JSON Export から LLM/開発者向けに再編成したドキュメント群。",
         "",
@@ -276,13 +276,13 @@ def main() -> None:
         "## Regenerate",
         "",
         "```bash",
-        "python docs/scripts/organize_mncore_docs.py <cosense-export.json>",
+        "python docs/build_sdm.py <cosense-export.json>",
         "```",
         "",
         "## Input/Output",
         "",
         "- Input: the Cosense JSON export of https://scrapbox.io/mncore (first argument; only chapter and numbered section pages are kept)",
-        "- Output root: `docs/mncore_llm`",
+        "- Output root: `docs/sdm`",
         "",
         "## Output Details",
         "",

@@ -1,4 +1,4 @@
-//! Runs the fx_export MNIST train step repeatedly on the GPU.
+//! Runs the graph_compiler MNIST train step repeatedly on the GPU.
 //!
 //! The VSM updates the four parameter tensors in place at their input DRAM
 //! addresses, so a captured CUDA graph can run many SGD steps as long as each

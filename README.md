@@ -10,7 +10,7 @@ MN-Core 2 向けのコンパイラ、シミュレータ、問題集、意味論�
 |---|---|
 | [simulator/](simulator/README.md) | MN-Core 2 のシミュレータ（Rust、CPU と GPU）。公式エミュレータとビット単位で一致するように作り、照合テストを持つ。ブラウザで動くデータ移動の可視化サイトもここにある |
 | [mncompile/](mncompile/README.md) | Python で書いたカーネルと入出力の契約から VSM を生成する汎用コンパイラ |
-| [fx_export/](fx_export/README.md) | 教材のグラフコンパイラ（PyTorch の MLP → ONNX → VSM）。`haribote_graph_compiler.py` と `Makefile` が入口 |
+| [graph_compiler/](graph_compiler/README.md) | 教材のグラフコンパイラ（PyTorch の MLP → ONNX → VSM）。`haribote_graph_compiler.py` と `Makefile` が入口 |
 | [problems/](problems/README.md) | MN-Core Challenge の問題（MNIST 特設 48 問と元の 25 問）。問題文、公式テストケース、最短の Accepted 解 |
 | [proofs_lean/](proofs_lean/README.md) | VSM の意味論の Lean 4 による形式化と、公式ツールとの照合記録 |
 | [docs/](docs/README.md) | MN-Core 2 ソフトウェア開発マニュアル（SDM）の整理版と、問題を解くためのメモ |
@@ -51,5 +51,5 @@ cd proofs_lean && lake build && python3 scripts/check.py
 | ワークフロー | いつ | 内容 |
 |---|---|---|
 | `proofs-lean.yml` | `proofs_lean/`、`simulator/core/` の変更 | Lean のビルドと検査（記録した公式ツールの出力をプローブで再現する）、照合記録を読むシミュレータのテスト |
-| `unit_test.yml` | `fx_export/` まわりの PR | 教材コンパイラの単体テスト。master より PASS が減るか FAIL が増えると失敗 |
-| `master_baseline.yml` | `fx_export/` まわりの master への push | 上の比較に使う master の結果を記録する |
+| `unit_test.yml` | `graph_compiler/` まわりの PR | 教材コンパイラの単体テスト。master より PASS が減るか FAIL が増えると失敗 |
+| `master_baseline.yml` | `graph_compiler/` まわりの master への push | 上の比較に使う master の結果を記録する |

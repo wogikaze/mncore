@@ -6,9 +6,9 @@
   "inventory_scope": "Compiler-generated ALU/MAU spelling candidates plus separately scoped source-derived records; not an authoritative complete ISA or legality model.",
   "selected_parser_boundary_experiment": {
     "source": "proofs_lean/evidence/isa-bounds/reference.json",
-    "sha256": "5432d815245839b839af76b91eb7f2bdcf2208ea1d41f10e73668922b31a9505",
+    "sha256": "539bda3f9cc64abd3eb65de976e65e8c6917a0b90b578b52eea071788fb80759",
     "generator": "proofs_lean/scripts/check_isa_parser_bounds.py",
-    "generator_sha256": "3d993a0c2abad2fb363f0fb33d7ecc05df40d8fa67628e8686c660adc562795d",
+    "generator_sha256": "5afc559b84075a585d212017a0e6c4870d4873701fbb79e03cbb234b168a17d4",
     "probes": 3410,
     "accepted": 1651,
     "rejected": 1759,
@@ -177,7 +177,7 @@
   },
   "parallel_issue_boundary_experiment": {
     "source": "proofs_lean/evidence/isa-bounds/reference.json",
-    "sha256": "5432d815245839b839af76b91eb7f2bdcf2208ea1d41f10e73668922b31a9505",
+    "sha256": "539bda3f9cc64abd3eb65de976e65e8c6917a0b90b578b52eea071788fb80759",
     "manual_sections": [
       "SDM 3.6.1.7",
       "SDM 3.6.1.9",

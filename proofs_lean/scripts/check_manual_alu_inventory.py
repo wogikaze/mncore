@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
-MANUAL = REPO / "docs/mncore_llm/chapters/ch03/section-3.6.12__ALU命令式__66b35fff.md"
+MANUAL = REPO / "docs/sdm/chapters/ch03/section-3.6.12__ALU命令式__66b35fff.md"
 
 
 def main() -> None:
