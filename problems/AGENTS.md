@@ -27,7 +27,7 @@ python3 run_problem.py <problem> --solution <problem>/<solution>.vsm
 例:
 
 ```bash
-python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/3lines.vsm
+python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/answer.vsm
 ```
 
 ### 主なオプション
@@ -50,19 +50,19 @@ python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/3lines.vsm
 詳細付きで確認:
 
 ```bash
-python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/3lines.vsm -v
+python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/answer.vsm -v
 ```
 
 失敗しても全 testcase を回す:
 
 ```bash
-python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/3lines.vsm --keep-going
+python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/answer.vsm --keep-going
 ```
 
 judge の生出力でデバッグ:
 
 ```bash
-python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/3lines.vsm --raw-judge-output
+python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/answer.vsm --raw-judge-output
 ```
 
 ## 7.sumcol-mini で躓いた点（Top: 4 lines）

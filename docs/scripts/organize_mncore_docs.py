@@ -4,12 +4,14 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import sys
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-SRC_JSON = Path("docs/mncore.json")
+# The Cosense JSON export of https://scrapbox.io/mncore (not kept in the repository: it holds the
+# whole project, including pages that are not the manual). Pass its path as the first argument.
 OUT_DIR = Path("docs/mncore_llm")
 
 RE_CHAPTER_TITLE = re.compile(r"^第\s*([0-9]+)章\s*(.+)$")
@@ -166,9 +168,17 @@ def collect_wikilinks(markdown_text: str) -> list[str]:
     return [m.group(1).strip() for m in RE_WIKI_LINK.finditer(markdown_text)]
 
 
+def is_manual_page(title: str) -> bool:
+    """Chapter pages (`第N章 ...`) and numbered sections (`N.M ...`) of the manual."""
+    return bool(RE_CHAPTER_TITLE.match(title) or RE_NUMBERED.match(title))
+
+
 def main() -> None:
-    obj = json.loads(SRC_JSON.read_text(encoding="utf-8"))
-    pages = obj["pages"]
+    if len(sys.argv) != 2:
+        sys.exit(f"usage: {sys.argv[0]} <cosense-export.json>")
+    src_json = Path(sys.argv[1])
+    obj = json.loads(src_json.read_text(encoding="utf-8"))
+    pages = [page for page in obj["pages"] if is_manual_page(page.get("title", ""))]
 
     if OUT_DIR.exists():
         shutil.rmtree(OUT_DIR)
@@ -219,7 +229,7 @@ def main() -> None:
     readme_lines = [
         "# mncore_llm",
         "",
-        "Cosense JSON Export (`docs/mncore.json`) を LLM/開発者向けに再編成したドキュメント群。",
+        "MN-Core 2 ソフトウェア開発マニュアル（https://scrapbox.io/mncore の章と節のページ）を、Cosense JSON Export から LLM/開発者向けに再編成したドキュメント群。",
         "",
         "## Entry Points",
         "",
@@ -227,18 +237,15 @@ def main() -> None:
         "- `README.md`: 人間向けの全体案内",
         "- `DEVELOPMENT.md`: 再生成手順と設計",
         "- `indexes/chapter_index.md`: 章別索引",
-        "- `indexes/topic_index.md`: 用語/雑多ページ索引",
         "",
         "## Stats",
         "",
         f"- Pages: {len(refs_sorted)}",
         f"- Chapters: {len(chapter_map)}",
-        f"- Topics: {len(topic_refs)}",
         "",
         "## Layout",
         "",
         "- `chapters/chXX/`: 章と節 (`N.M...` タイトル)",
-        "- `topics/<bucket>/`: 非章ページを文字種で分割",
         "- `indexes/`: 章索引、トピック索引、JSON索引",
     ]
     (OUT_DIR / "README.md").write_text("\n".join(readme_lines) + "\n", encoding="utf-8")
@@ -250,7 +257,6 @@ def main() -> None:
         "Read order:",
         "1) indexes/chapter_index.md",
         "2) chapters/ch01 .. ch04",
-        "3) indexes/topic_index.md",
         "",
         "Primary lookup:",
         "- by section number: chapters/chXX/section-<number>__*.md",
@@ -270,20 +276,18 @@ def main() -> None:
         "## Regenerate",
         "",
         "```bash",
-        "python docs/scripts/organize_mncore_docs.py",
+        "python docs/scripts/organize_mncore_docs.py <cosense-export.json>",
         "```",
         "",
         "## Input/Output",
         "",
-        "- Input: `docs/mncore.json` (Cosense JSON export)",
+        "- Input: the Cosense JSON export of https://scrapbox.io/mncore (first argument; only chapter and numbered section pages are kept)",
         "- Output root: `docs/mncore_llm`",
         "",
         "## Output Details",
         "",
         "- `chapters/chXX/`: chapter title page + numbered section pages",
-        "- `topics/<bucket>/`: non-numbered pages",
         "- `indexes/chapter_index.md`: chapter tree",
-        "- `indexes/topic_index.md`: topic files grouped by bucket",
         "- `indexes/title_to_path.json`: title -> [path]",
         "- `indexes/id_to_path.json`: page id -> path",
         "- `indexes/link_graph.json`: title -> referenced [[titles]]",
@@ -314,21 +318,6 @@ def main() -> None:
         chapter_index_lines.append("")
     (indexes_dir / "chapter_index.md").write_text("\n".join(chapter_index_lines).rstrip() + "\n", encoding="utf-8")
 
-    # Topic index
-    topic_index_lines = ["# Topic Index", ""]
-    bucket_map: dict[str, list[PageRef]] = {}
-    for p in topic_refs:
-        bucket = p.path.relative_to(OUT_DIR).parts[1]
-        bucket_map.setdefault(bucket, []).append(p)
-
-    for bucket in sorted(bucket_map):
-        topic_index_lines.append(f"## {bucket}")
-        for p in sorted(bucket_map[bucket], key=lambda x: x.title):
-            rel = p.path.relative_to(OUT_DIR).as_posix()
-            topic_index_lines.append(f"- `{rel}` :: {p.title}")
-        topic_index_lines.append("")
-    (indexes_dir / "topic_index.md").write_text("\n".join(topic_index_lines).rstrip() + "\n", encoding="utf-8")
-
     # JSON indexes
     (indexes_dir / "id_to_path.json").write_text(
         json.dumps(dict(sorted(id_to_path.items())), ensure_ascii=False, indent=2) + "\n",
@@ -344,10 +333,9 @@ def main() -> None:
     )
 
     index = {
-        "source": str(SRC_JSON),
+        "source": "https://scrapbox.io/mncore (Cosense JSON export)",
         "page_count": len(refs_sorted),
         "chapter_count": len(chapter_map),
-        "topic_count": len(topic_refs),
         "pages": [
             {
                 "title": r.title,

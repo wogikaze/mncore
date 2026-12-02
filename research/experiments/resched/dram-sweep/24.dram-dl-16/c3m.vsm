@@ -1,3 +1,0 @@
-mvb/n64 $d0 $lc0
-l2bmb $lc0 $lb32
-l1bmm $llb8 $llm0/ll0001

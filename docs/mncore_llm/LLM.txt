@@ -3,7 +3,6 @@ MN-Core LLM Corpus
 Read order:
 1) indexes/chapter_index.md
 2) chapters/ch01 .. ch04
-3) indexes/topic_index.md
 
 Primary lookup:
 - by section number: chapters/chXX/section-<number>__*.md

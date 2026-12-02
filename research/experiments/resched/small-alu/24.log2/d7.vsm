@@ -1,7 +1,0 @@
-imm ui"0x0B808017" $t
-sadd $llm0v $aluf $llr0v $omr1; hvpassar -$aluf $ls32; l1bmd+0 $aluf $lbi
-sadd $llm16v $t $lls16v; fvadd $aluf -$t $nowrite; l1bmd+0 $mauf $lbi; l1bmd $lbi $lr2v4/$imr1
-ilsr $mauf $t $ln0v4; fvadd $aluf -$t $nowrite; l1bmd $lbi $ls18v4/$imr1 $lr32v
-ilsr $mauf $t $ln16v4; fvadd $lr2v4 $ls32 $nowrite
-ilsr $mauf $t $ln2v4; fvadd -$ls18v4 $lr32v $nowrite
-ilsr $mauf $t $ln18v4

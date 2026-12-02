@@ -61,8 +61,8 @@
 3. 失敗時は raw 出力で原因（パース/ハザード/値不一致）を切り分ける。  
 
 ```bash
-python problems/run_problem.py 1.a-b --solution problems/1.a-b/3lines.vsm
-python problems/run_problem.py 1.a-b --solution problems/1.a-b/3lines.vsm --raw-judge-output
+python problems/run_problem.py 1.a-b --solution problems/1.a-b/answer.vsm
+python problems/run_problem.py 1.a-b --solution problems/1.a-b/answer.vsm --raw-judge-output
 ```
 
 ### 3.2 局所検証（assemble3 + gpfn3_package_main）
@@ -71,9 +71,7 @@ python problems/run_problem.py 1.a-b --solution problems/1.a-b/3lines.vsm --raw-
 - `[推定]` 4行化/3行化の可否は、局所アドレッシング実験でほぼ判定できる。
 
 ```bash
-python docs/scripts/run_assemble3_emu.py \
-  --testcase problems/1.a-b/testcase.vsm \
-  --solution problems/1.a-b/3lines.vsm
+python3 problems/run_problem.py 1.a-b --solution problems/1.a-b/answer.vsm -v
 ```
 
 ## 4. 既存問題への適用メモ
@@ -81,7 +79,6 @@ python docs/scripts/run_assemble3_emu.py \
 ### 4.1 `1.a-b`
 
 - `fpassa + llアクセス + 2段のfvadd分割` で 3 lines が成立。
-- 実験メモ: `docs/assembly_experiments_1ab.md`
 
 ### 4.2 `2.fmul7`
 
@@ -91,4 +88,3 @@ python docs/scripts/run_assemble3_emu.py \
 
 ---
 
-必要なら次段として、この記事のパターンを「命令別テンプレート（使える入力/出力/forward/典型失敗）」に分解した `docs/challenge_templates.md` を追加する。
