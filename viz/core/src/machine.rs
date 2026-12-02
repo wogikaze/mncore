@@ -611,7 +611,8 @@ impl Machine {
             self.check_pe_ranges(exprs)?;
         }
         check_alu_rounding(exprs)?;
-        if let Some(fast) = self.step_fast(exprs) {
+        let implied_lbf = self.implied_lbf(exprs)?;
+        if let Some(fast) = self.step_fast(exprs, implied_lbf.as_deref()) {
             self.fast_steps += 1;
             return fast;
         }
@@ -780,9 +781,7 @@ impl Machine {
                     self.implied_mread(exprs);
                     None
                 } else if mine.is_empty() && k == FwdKind::Lbf {
-                    // Encoded-word experiments retain the last L1BM-to-PE value
-                    // across ordinary ALU/MAU steps; absence does not disable it.
-                    self.fwd_error[fwd_index(k)].clone()
+                    self.set_implied_lbf(implied_lbf.as_deref())
                 } else if mine.is_empty() {
                     Some(format!("{} is disabled", unit_name(k)))
                 } else {
@@ -811,6 +810,37 @@ impl Machine {
         }
         self.pes.par_iter_mut().for_each(Pe::commit_mask);
         Ok(())
+    }
+
+    /// The `$lbf` a step without an L1BM-to-PE transfer leaves (and not nop or noforward), read
+    /// from L1BM as it is before the step. The L1BM fields of every PE word describe a transfer,
+    /// and the official emulator updates `$lbf` from them even when the word has none: a word
+    /// with a PE-to-L1BM transfer leaves 0, any other word (ALU, MAU, imm, L2BM only) reads
+    /// like `l1bmp $lb0`. Nop and MV words are not PE words and keep `$lbf`; so does noforward.
+    /// The assembler rejects reading `$lbf` after such a word, so only encoded words show it
+    /// (mncore-fpga docs/divergences.md entry 18; tests/lbf_reference.rs).
+    fn implied_lbf(&self, exprs: &[Expr]) -> Result<Option<Vec<[Bus; 4]>>, ExecError> {
+        let pe_word = exprs.iter().any(|e| !matches!(e.op, Op::Wait(_) | Op::Noforward));
+        if !pe_word
+            || exprs.iter().any(|e| e.op == Op::Noforward)
+            || exprs.iter().any(|e| matches!(e.op, Op::L1(_)) && is_l1_to_pe(e))
+        {
+            return Ok(None);
+        }
+        if exprs.iter().any(|e| matches!(e.op, Op::L1(_))) {
+            return Ok(Some(vec![[[0; 4]; 4]; self.pes.len()]));
+        }
+        let src = Operand::L1bm { wl: 2, addr: Some(0) };
+        Ok(Some(self.blocks.l1_to_pe(crate::blockop::L1Op::Pbcast, &src)?.0))
+    }
+
+    /// Writes the `$lbf` of `implied_lbf` and returns the new error state of `$lbf`.
+    fn set_implied_lbf(&mut self, implied: Option<&[[Bus; 4]]>) -> Option<String> {
+        let Some(vals) = implied else {
+            return self.fwd_error[fwd_index(FwdKind::Lbf)].clone();
+        };
+        self.pes.par_iter_mut().zip(vals.par_iter()).for_each(|(p, v)| p.lbf = *v);
+        None
     }
 
     /// Updates `$mreadf` in a step without `?mread` (and not nop or noforward). The MAUC fields
@@ -1404,7 +1434,7 @@ impl Machine {
     /// in a second pass. No ALU/MAU-only line reads another PE's state, so each PE can compute
     /// all of its expressions and then write them, provided every read of the step happens
     /// before that PE's writes. Lines with msl/msr, L1/L2, matrix or tracing stay generic.
-    fn step_fast(&mut self, exprs: &[Expr]) -> Option<Result<(), ExecError>> {
+    fn step_fast(&mut self, exprs: &[Expr], implied_lbf: Option<&[[Bus; 4]]>) -> Option<Result<(), ExecError>> {
         if self.tracer.borrow().is_some() || exprs.len() > MAX_STEP_EXPRS {
             return None;
         }
@@ -1448,7 +1478,7 @@ impl Machine {
                     self.implied_mread(exprs);
                     None
                 } else if kind == FwdKind::Lbf {
-                    self.fwd_error[fwd_index(kind)].clone()
+                    self.set_implied_lbf(implied_lbf)
                 } else {
                     Some(format!("{} is disabled", unit_name(kind)))
                 };

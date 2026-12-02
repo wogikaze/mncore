@@ -754,3 +754,16 @@ L1BM を読む式（L1BM → PE、FromL1b、Gather、Reduce、Reduce2）を、L1
 同じ順にする。
 
 `gpu_run_program` は `d set` で与えた T と L2BM も初期状態として GPU に転送する。
+
+L1BM から PE への転送がない PE 語も `$lbf` を更新する（mncore-fpga の差異一覧のエントリ 18、
+`tests/lbf_reference.rs`）。PE から L1BM への転送がある語では 0、それ以外の語では `l1bmp $lb0` と同じ値を
+語の前の L1BM から読む。nop、MV、noforward の語では変わらない。lowering は前者には `ClearLbf`
+（インタプリタと JIT の kind 12）を、後者には `l1bmp $lb0 $nowrite` の `L1Read` を作る。ただしすぐには
+置かず、後の語が `$lbf` を読むとき、または noforward の語が L1BM / L2BM の操作を持つとき、その語の先頭
+（またはプログラムの最後）に置く。noforward でない PE 語はどれも全 PE の `$lbf` を置き換えるので、その前に
+そうした語が来たら捨てる。それまでに L1BM に書く操作はないので、読み出しは語の時点と同じ値になる。
+語自身が L1BM に書くとき（L2BM から L1BM への転送か折り返し）だけは、PE の操作、読み出し、L2BM の操作の
+順に並べ替えてすぐに置く。この語には L1BM の転送がないので、2 つの部分は別の状態にしか触れない。
+毎語に足すと `mnist_train_step` の op が 1,247 から 1,927 に増え、インタプリタが 9.6 ms から 11.7 ms に
+遅くなった。遅らせると op は 1,513、インタプリタは 10.4 ms になる。こうした語の後には `$lbf` を読めるので、lowering の
+「有効でない転送レジスタ」の検査にも通る。

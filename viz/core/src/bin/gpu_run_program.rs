@@ -35,6 +35,7 @@ fn op_name(op: &GpuOp) -> &'static str {
         GpuOp::MatMau(..) => "mat_mau_line",
         GpuOp::Mv(..) => "mv",
         GpuOp::ClearMreadf => "clear_mreadf",
+        GpuOp::ClearLbf => "clear_lbf",
     }
 }
 

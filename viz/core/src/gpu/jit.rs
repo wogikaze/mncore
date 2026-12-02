@@ -293,7 +293,8 @@ fn shape_call(kind: u32, direct: bool, upd: i32) -> String {
         8 => format!("px_matr(st, B, tid, 256, d, {upd});"),
         9 => format!("px_matmau(st, B, tid, 256, d, {upd}, sm);"),
         10 => "px_mv(st, B, tid, 256, d);".to_string(),
-        _ => "px_clear_mreadf(st, B, tid, 256);".to_string(),
+        11 => "px_clear_mreadf(st, B, tid, 256);".to_string(),
+        _ => "px_clear_lbf(st, B, tid, 256);".to_string(),
     }
 }
 

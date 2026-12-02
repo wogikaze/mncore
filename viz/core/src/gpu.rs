@@ -3845,8 +3845,18 @@ impl Gpu {
 
     /// Clears mreadf.
     pub fn clear_mreadf(&self, state: &GpuState) -> Result<(), String> {
-        let mut mreadf = state.mreadf;
-        let mut args = [&mut mreadf as *mut u64 as *mut c_void];
+        self.zero_forward(state.mreadf)
+    }
+
+    /// Clears lbf.
+    pub fn clear_lbf(&self, state: &GpuState) -> Result<(), String> {
+        self.zero_forward(state.lbf)
+    }
+
+    /// Zeroes one forwarding register of every PE (the `zero_mreadf` kernel).
+    fn zero_forward(&self, buffer: u64) -> Result<(), String> {
+        let mut buffer = buffer;
+        let mut args = [&mut buffer as *mut u64 as *mut c_void];
         let grid = ((crate::machine::PES * 16) as u32 + 255) / 256;
         self.check(
             unsafe {

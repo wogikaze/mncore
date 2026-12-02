@@ -35,6 +35,8 @@ pub enum GpuOp {
     MatMau(MatMauLine, bool),
     Mv(MvLine),
     ClearMreadf,
+    /// Zeroes `$lbf` (the implied L1BM transfer of a PE-to-L1BM word, see `implied_lbf_ops`).
+    ClearLbf,
 }
 
 /// A lowered program: the operations and the number of instruction words of
@@ -134,6 +136,35 @@ fn omr_destinations_last(exprs: &[Expr]) -> Vec<Expr> {
             e
         })
         .collect()
+}
+
+/// The update of `$lbf` by a PE word without an L1BM-to-PE transfer (machine.rs `implied_lbf`):
+/// `ClearLbf` after a word with a PE-to-L1BM transfer, otherwise a read like `l1bmp $lb0`.
+/// `None` for words that keep `$lbf` (with an L1BM-to-PE transfer, noforward, wait only).
+///
+/// The read must see L1BM as it was before the word and come after every read of `$lbf` in
+/// the word. The caller defers it (and `ClearLbf`) until a later word reads `$lbf` or touches
+/// L1BM. In a word with L2BM operations it runs the PE operations, then the read, then the
+/// L2BM ones: such a word has no L1BM transfer, so the two parts touch disjoint state.
+pub fn implied_lbf_ops(exprs: &[Expr]) -> Result<Option<GpuOp>, String> {
+    let pe_word = exprs.iter().any(|e| !matches!(e.op, Op::Wait(_) | Op::Noforward));
+    let l1 = |e: &&Expr| matches!(e.op, Op::L1(_));
+    if !pe_word
+        || exprs.iter().any(|e| e.op == Op::Noforward)
+        || exprs.iter().filter(l1).any(|e| matches!(e.srcs.first(), Some(Operand::L1bm { .. })))
+    {
+        return Ok(None);
+    }
+    if exprs.iter().any(|e| l1(&e)) {
+        return Ok(Some(GpuOp::ClearLbf));
+    }
+    let text = "l1bmp $lb0 $nowrite";
+    let lines = crate::vsm::parse(text).map_err(|e| format!("{text}: {e:?}"))?;
+    let Some((_, Line::Pe(exprs))) = lines.first() else {
+        return Err(format!("{text}: not a PE line"));
+    };
+    let l = l1_read_line_from_expr(&exprs[0], MaskState::default()).ok_or(format!("{text}: no GPU descriptor"))?;
+    Ok(Some(GpuOp::L1Read(l)))
 }
 
 /// The `?mread` a step without one performs on `$mreadf` (machine.rs `implied_mread`).
@@ -373,6 +404,11 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
     // result can only be seen by a later step that reads `$mreadf` and by the final state, so
     // it is emitted just before such a step or at the end.
     let mut pending_mread: Option<GpuOp> = None;
+    // The implied `$lbf` update of the last PE word without an L1BM-to-PE transfer (see
+    // implied_lbf_ops): emitted just before a later word that reads `$lbf` or a noforward word
+    // that touches L1BM, or at the end, and dropped when a later forwarding word replaces
+    // `$lbf`. No operation in between writes L1BM, so it reads what the word would have read.
+    let mut pending_lbf: Option<GpuOp> = None;
     for (lineno, line) in program {
         words += u64::from(line.words());
         match line {
@@ -435,6 +471,19 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                         op_lines.push(*lineno);
                     }
                 }
+                let reads_lbf = exprs.iter().any(|e| {
+                    e.srcs.iter().any(|s| matches!(s, Operand::Forward { kind: FwdKind::Lbf, .. }))
+                });
+                let block_transfer = exprs.iter().any(|e| matches!(e.op, Op::L1(_) | Op::L2(_)));
+                // Every forwarding PE word replaces `$lbf` on every PE, so a pending update is
+                // needed only by a word that reads it or by a noforward word that keeps it and
+                // may write L1BM.
+                if reads_lbf || (block_transfer && !update_forward) {
+                    if let Some(op) = pending_lbf.take() {
+                        ops.push(op);
+                        op_lines.push(*lineno);
+                    }
+                }
                 let ordered = omr_destinations_last(exprs);
                 let mut fwd_written = [false; 4];
                 let word_start = ops.len();
@@ -477,7 +526,38 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                 }
                 interleave_l1bm_writes(&mut ops, &mut op_lines, word_start)
                     .map_err(|e| format!("line {lineno}: {e}"))?;
-                if let Some(l) = turnaround_zero_line(exprs) {
+                let turnaround = turnaround_zero_line(exprs);
+                match implied_lbf_ops(exprs)? {
+                    Some(implied) => {
+                        fwd_written[fwd_index(FwdKind::Lbf)] = true;
+                        pending_lbf = None;
+                        // Only the word's L2BM-to-L1BM operations and turnaround write L1BM.
+                        let writes_l1bm = turnaround.is_some()
+                            || ops[word_start..].iter().any(|op| match op {
+                                GpuOp::L2(l) => matches!(l.op, 0 | 1 | 3),
+                                GpuOp::L2Red(l) => l.op == 2,
+                                _ => false,
+                            });
+                        if matches!(implied, GpuOp::ClearLbf) || !writes_l1bm {
+                            pending_lbf = Some(implied);
+                        } else {
+                            // Read L1BM before the word's L2BM operations and turnaround.
+                            let word: Vec<GpuOp> = ops.drain(word_start..).collect();
+                            op_lines.truncate(word_start);
+                            let (l2, pe): (Vec<GpuOp>, Vec<GpuOp>) =
+                                word.into_iter().partition(|op| matches!(op, GpuOp::L2(_) | GpuOp::L2Red(_)));
+                            let n = pe.len() + 1 + l2.len();
+                            ops.extend(pe);
+                            ops.push(implied);
+                            ops.extend(l2);
+                            op_lines.resize(word_start + n, *lineno);
+                        }
+                    }
+                    // An L1BM-to-PE transfer replaces `$lbf`; noforward keeps it.
+                    None if update_forward && block_transfer => pending_lbf = None,
+                    None => {}
+                }
+                if let Some(l) = turnaround {
                     ops.push(GpuOp::L1Write(l, true));
                     op_lines.push(*lineno);
                 }
@@ -495,6 +575,10 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
         }
     }
     if let Some(op) = pending_mread {
+        ops.push(op);
+        op_lines.push(0);
+    }
+    if let Some(op) = pending_lbf {
         ops.push(op);
         op_lines.push(0);
     }
@@ -545,14 +629,15 @@ const PK_MATR: u32 = 8;
 const PK_MATMAU: u32 = 9;
 const PK_MV: u32 = 10;
 const PK_CLEAR_MREADF: u32 = 11;
+const PK_CLEAR_LBF: u32 = 12;
 
 pub(super) const PF_UPDATE: u32 = 1;
 pub(super) const PF_BARRIER: u32 = 2;
 
 /// Names of the interpreter instruction kinds, indexed by kind.
-pub const PROGRAM_KIND_NAMES: [&str; 12] = [
+pub const PROGRAM_KIND_NAMES: [&str; 13] = [
     "alu", "bfn", "mau", "l1_read", "l1_write", "l2", "l2_reduce", "mat_write", "mat_read",
-    "mat_mau", "mv", "clear_mreadf",
+    "mat_mau", "mv", "clear_mreadf", "clear_lbf",
 ];
 /// Flag of an instruction that starts with a grid barrier.
 pub const PROGRAM_FLAG_BARRIER: u32 = PF_BARRIER;
@@ -1296,6 +1381,7 @@ impl Gpu {
             GpuOp::MatMau(l, u) => self.run_mat_mau_line_with(state, l, *u),
             GpuOp::Mv(l) => self.run_mv_line(state, l),
             GpuOp::ClearMreadf => self.clear_mreadf(state),
+            GpuOp::ClearLbf => self.clear_lbf(state),
         }
     }
 
@@ -1378,6 +1464,7 @@ impl Gpu {
                 GpuOp::MatRead(l, u) => push(PK_MATR, *u, bytes_of(l).to_vec(), acc, false, out),
                 GpuOp::MatMau(l, u) => push(PK_MATMAU, *u, bytes_of(l).to_vec(), acc, false, out),
                 GpuOp::ClearMreadf => push(PK_CLEAR_MREADF, false, Vec::new(), acc, false, out),
+                GpuOp::ClearLbf => push(PK_CLEAR_LBF, false, Vec::new(), acc, false, out),
                 GpuOp::Mv(l) => {
                     if l.mode == MV_MODE_NOP || l.threads() == 0 {
                         return Ok(());

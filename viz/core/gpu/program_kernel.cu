@@ -23,6 +23,7 @@
 #define PK_MATMAU 9
 #define PK_MV 10
 #define PK_CLEAR_MREADF 11
+#define PK_CLEAR_LBF 12
 
 #define PF_UPDATE 1u
 #define PF_BARRIER 2u
@@ -388,6 +389,12 @@ __device__ __forceinline__ void px_clear_mreadf(const DevState& st, int B, int t
     }
 }
 
+__device__ __forceinline__ void px_clear_lbf(const DevState& st, int B, int tid, int nt) {
+    for (int j = tid; j < 64 * 16; j += nt) {
+        st.lbf[PR16(B * 64 + (j & 63), j >> 6)] = 0;
+    }
+}
+
 #ifndef MNCORE_JIT
 extern "C" __global__ void __launch_bounds__(128) run_program(
     DevState st, const ProgIns* ins, int n, const unsigned char* blob, unsigned* sync,
@@ -430,6 +437,7 @@ extern "C" __global__ void __launch_bounds__(128) run_program(
         case PK_MATMAU: px_matmau(st, B, tid, nt, *(const MatMauLineDesc*)d, upd, sm); break;
         case PK_MV: px_mv(st, B, tid, nt, *(const MvArgs*)d); break;
         case PK_CLEAR_MREADF: px_clear_mreadf(st, B, tid, nt); break;
+        case PK_CLEAR_LBF: px_clear_lbf(st, B, tid, nt); break;
         }
         __syncthreads();
     }
