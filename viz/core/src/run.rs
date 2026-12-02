@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::machine::{check_pe_access, ExecError, Machine, MaskState, MemRead, MemWrite};
-use crate::mv::{DRAM_LONGS, GROUPS, PDM_LONGS};
+use crate::mv::{DRAM_LONGS, GROUPS};
 use crate::topology::{fits, Topology};
 use crate::vsm::{DebugLoc, Line, MemKind};
 
@@ -213,18 +213,17 @@ impl Sim {
     fn debug_get(&mut self, loc: &DebugLoc, count: u32) -> Result<(), ExecError> {
         let topo = *self.topology();
         if matches!(loc.mem, MemKind::Dram | MemKind::Pdm) {
-            // Named like the emulator. Note that the emulator's `d get $p` actually prints DRAM;
-            // this prints the real PDM, so PIU values should not be compared.
-            let dram = loc.mem == MemKind::Dram;
-            let name = if dram { "DRAM" } else { "PIU" };
-            let (cap, full) = if dram { (topo.dram, DRAM_LONGS) } else { (topo.pdm, PDM_LONGS) };
+            // Named like the emulator. Like the emulator, `d get $p` prints DRAM at the same
+            // address under the name PIU, not PDM (mncore-fpga docs/divergences.md entry 26;
+            // tests/debug_reference.rs). PDM itself works: MV instructions read what was written.
+            let name = if loc.mem == MemKind::Dram { "DRAM" } else { "PIU" };
             for g in (0..GROUPS).filter(|&g| !topo.group_absent(g) && loc.group.is_none_or(|x| x as usize == g)) {
                 for i in 0..count as u64 {
                     let a = loc.addr as u64 + i;
-                    if !fits(a, cap, full) {
-                        return Err(off_range(if dram { "DRAM" } else { "PDM" }, g, a, cap));
+                    if !fits(a, topo.dram, DRAM_LONGS) {
+                        return Err(off_range("DRAM", g, a, topo.dram));
                     }
-                    let v = if dram { self.off.dram[g].get(a) } else { self.off.pdm[g].get(a) };
+                    let v = self.off.dram[g].get(a);
                     self.dump.insert((name.into(), format!("n{g}"), a as u32), v);
                 }
             }

@@ -143,7 +143,7 @@ cargo run --release --bin difftest_file -- --topology l2b=1,l1b=1,mab=16 prog.vs
 `sim_run` の出力は `<メモリ> <位置> <アドレス> <値>` で、メモリの名前とアドレスは `Sim::dump` と同じ
 （`LM0 LM1 GREG0 GREG1 TREG OMR L1BM L2BM DRAM PIU`。LM / GRF は長語の先頭の語アドレス、L1BM / L2BM / DRAM / PIU は長語アドレス、
 TREG は 2 × サイクル + 長語の番号、OMR はエントリ × 4 + サイクル）。値は小文字の 16 桁の 16 進数。
-`PIU` は PDM の値で、公式エミュレータの `d get $p`（DRAM を表示する）とは比べられない。
+`PIU` は公式エミュレータと同じく `d get $p` の値で、PDM ではなく DRAM の同じアドレスの値になる。
 
 ## 既定構成
 
