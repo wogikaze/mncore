@@ -2,7 +2,7 @@ import ProofsLean.WholeMachineStep
 
 /-! A whole-machine `PartialMachine` with a **broad legality domain**.
 
-The worklist policy (`docs/formal-semantics-worklist.md`): `legal` must admit
+The policy: `legal` must admit
 every normalized executable line, and operational violations (parallel-issue
 conflicts, PE/block hazards, invalid forwarding reads) must show up as
 `.failure` from `step` instead of shrinking `legal`. `partialMachine` in

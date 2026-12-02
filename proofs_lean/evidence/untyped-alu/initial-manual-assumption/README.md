@@ -12,4 +12,4 @@ Leanファイルは履歴資料であり、現在のビルド対象でも、命�
 現在のモデルは`manualReading`と`referenceBinary`を区別する。
 後者の有限比較は384観測で一致したが、これはマニュアルと公式バイナリの対応証明ではない。
 ターゲットを指定しない循環転送の意味は`unknown`のままとした。
-既存の`docs/dataflow-viz/NUMERICS.md`にも同じエミュレータ挙動の記録がある。
+既存の`simulator/core/docs/numerics.md`にも同じエミュレータ挙動の記録がある。

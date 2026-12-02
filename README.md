@@ -50,6 +50,6 @@ cd proofs_lean && lake build && python3 scripts/check.py
 
 | ワークフロー | いつ | 内容 |
 |---|---|---|
-| `proofs-lean.yml` | `proofs_lean/`、`simulator/core/` の変更 | Lean のビルドと検査、照合記録を読むシミュレータのテスト |
+| `proofs-lean.yml` | `proofs_lean/`、`simulator/core/` の変更 | Lean のビルドと検査（記録した公式ツールの出力をプローブで再現する）、照合記録を読むシミュレータのテスト |
 | `unit_test.yml` | `fx_export/` まわりの PR | 教材コンパイラの単体テスト。master より PASS が減るか FAIL が増えると失敗 |
 | `master_baseline.yml` | `fx_export/` まわりの master への push | 上の比較に使う master の結果を記録する |
