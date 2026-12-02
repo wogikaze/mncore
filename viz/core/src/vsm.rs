@@ -768,22 +768,14 @@ fn parse_imm(lit: &str) -> Result<u32, String> {
     match ty {
         "f" => {
             let v: f32 = parse_c_float(body).ok_or_else(|| format!("bad float `{body}`"))?;
-            Ok(v.to_bits())
+            Ok(assembler_single(v))
         }
         "h" => {
             let v: f32 = parse_c_float(body).ok_or_else(|| format!("bad float `{body}`"))?;
-            // assemble3 parses a single and rounds it to half with the ALU `r` rule: no flush,
-            // 1e10 gives 0x7e54, 1e-12 gives 0x0033, -0.0 gives 0x8000. A subnormal single is
-            // normalized first (its exponent field stays 0): 1e-38 gives 0x0167, 1e-40 0x002e.
-            let mut bits = v.to_bits();
-            if bits & 0x7f80_0000 == 0 && bits & 0x7f_ffff != 0 {
-                let mut m = bits & 0x7f_ffff;
-                while m & 0x80_0000 == 0 {
-                    m <<= 1;
-                }
-                bits = (bits & 0x8000_0000) | (m & 0x7f_ffff);
-            }
-            let h = crate::float::round_single_to_half(bits as u64) as u32;
+            // assemble3 rounds its single (see assembler_single) to half with the ALU `r` rule:
+            // no flush, 1e10 gives 0x7e54, 1e-12 gives 0x0033, -0.0 gives 0x8000, and the
+            // subnormal 1e-38 gives 0x0167, 1e-40 0x002e.
+            let h = crate::float::round_single_to_half(assembler_single(v) as u64) as u32;
             Ok((h << 16) | h)
         }
         "i" | "ui" | "s" | "us" => {
@@ -814,6 +806,21 @@ fn parse_imm(lit: &str) -> Result<u32, String> {
         }
         _ => Err(format!("unknown immediate type `{ty}`")),
     }
+}
+
+/// The single word assemble3 encodes for a float literal whose `strtof` value is `v`.
+///
+/// A subnormal `v` is normalized: its mantissa is shifted up until the leading one reaches the
+/// hidden bit, which is dropped, and the exponent field stays 0. So 1e-40 (`strtof` 0x000116c2)
+/// gives 0x000b6100, 0x1.8p-127 gives 0x00400000 and 0x1p-149 gives 0. Other values are kept.
+/// (Checked with assemble3 on 412 literals, 299 of them subnormal; tests/parser_reference.)
+fn assembler_single(v: f32) -> u32 {
+    let bits = v.to_bits();
+    let m = bits & 0x7f_ffff;
+    if bits & 0x7f80_0000 != 0 || m == 0 {
+        return bits;
+    }
+    (bits & 0x8000_0000) | ((m << (m.leading_zeros() - 8)) & 0x7f_ffff)
 }
 
 /// Approximates C `strtof` for decimal and hexadecimal float literals.
