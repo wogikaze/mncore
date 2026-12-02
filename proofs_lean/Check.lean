@@ -806,3 +806,8 @@ run_cmd do
 #print axioms ProofsLean.MNCore.lineDeterminedAtChan_of_aluRows
 #print axioms ProofsLean.MNCore.prepareParsedIntegerALUExprCycle_destination_state_general
 #print axioms ProofsLean.MNCore.cendAnswerCorrect
+#print axioms ProofsLean.MNCore.firstPEMslMsrStageCommit
+#print axioms ProofsLean.MNCore.firstPEFloatReluStageCommit
+#print axioms ProofsLean.MNCore.firstPEBlockFloatStageCommit
+#print axioms ProofsLean.MNCore.firstPEL1ToPEStageCommit
+#print axioms ProofsLean.MNCore.firstPEIntegerFloatStageCommit

@@ -41,7 +41,7 @@ MN-Core 2 の VSM プログラムを実行する機械を Lean 4 で定義し、
 | 構文・発行・ハザード | `Issue`、`PEParser`、`ParsedOpAbstraction`、`ControlNormalization`、`HazardTrace`、`ProgramLegality`（`InstructionLine.toParsed`、`partialMachine`） |
 | 実行器と状態 | `ParsedIntegerStep`、`L1Transfer`、`MVSemantics`、`MachineState`（`State`）、`PEMachine`、`WholeMachineStep`（`executeNormalizedLine`）、`WholeMachineMachine`（`wholeMachine`） |
 | 足跡・フレーム | `Footprint`、`FrameStep`、`FootprintReconciled`、`ExecutorFrames`（`valueMachine`、各ステージのフレームとコミット） |
-| 行実行の代数 | `StageCommitSpecific`、`StageCommitWalk`、`LineExec` |
+| 行実行の代数 | `StageCommit`（7ステージそれぞれのコミット）、`StageCommitSpecific`、`StageCommitWalk`、`LineExec` |
 | 非干渉 | `InputDependence`、`WriteDetermination`、`InputDependenceChannels`、`ChannelResiduals`、`FootprintCoverage`、`ALUReadSetBound`、`PlainALUDestination`、`ALURequestProvenance` |
 | 全入力の正しさの例 | `ConvertEndian`、`CendAnswerCorrect`、`CendAnswerExec`、`CendLine1Walk`、`CendTail`、`CendTailExec`、`CendFinal`、`CendTailWalk`、`CendTailAssembly` |
 
@@ -110,6 +110,8 @@ CI で同じ観測を Rust シミュレータで再生する。
 - **1行の計算**: `executeIntegerProducerLineAtPECore_peRegisters_eq`、`executeNormalizedLine_pe_registers`、
   `executeNormalizedLine_pe_forwardingSlots`（`LineExec`）で、1行が PE 0 にコミットする書き込み列と次のフォワーディングスロットが求まる。
   `finRange4096_split_firstPE` と `executeIntegerProducerLineAtPEs_peRegisters_of_not_mem` で 4096 PE の巡回を分解する。
+  `StageCommit` は MSL/MSR・float ReLU・ブロック浮動小数点・L1-to-PE・整数/float-MAU の各ステージが
+  PE 0 の書き込み列のコミットであることを示す（`firstPEMslMsrStageCommit` など。行列 MAU は `FirstPEMatrixMAUStageCommit` として未証明）。
 - **フレーム**: `executeNormalizedLine_nop_peRegisters`、`executeNormalizedLine_mv_peRegisters`、
   `executeIntegerProducerInstructionLine_pe_peRegisters_of_inert`、`executeParsedSharedBlockProducerList_peRegisters`（`ExecutorFrames`）、
   `FrameStep`・`FootprintReconciled` の行ごとのフレーム定理。並べ替えで動かす行が触らない状態を示すのに使う。

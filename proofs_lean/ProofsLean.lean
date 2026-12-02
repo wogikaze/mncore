@@ -27,6 +27,7 @@ import ProofsLean.WholeMachineMachine
 import ProofsLean.FrameStep
 import ProofsLean.FootprintReconciled
 import ProofsLean.ExecutorFrames
+import ProofsLean.StageCommit
 import ProofsLean.Footprint
 import ProofsLean.OperatorAbstraction
 import ProofsLean.SingleFMA
