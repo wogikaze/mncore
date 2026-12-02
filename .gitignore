@@ -11,3 +11,4 @@ scratch/
 .cargo-home
 simulator/core/experiments/mnist-gpu/*.bin
 tools/vscode-vsm/*.vsix
+problems/**/solution.vsm
