@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - master
+    paths:
+      - 'fx_export/**'
+      - 'haribote_graph_compiler.py'
+      - 'requirements.txt'
+      - 'setup_judge.sh'
+      - '.github/workflows/unit_test.yml'
+      - '.github/workflows/master_baseline.yml'
   workflow_dispatch:  # Allow manual trigger to regenerate baseline
 
 jobs:

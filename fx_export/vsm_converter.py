@@ -2,7 +2,7 @@ import re
 from typing import List, Dict, Any, Optional, Union
 
 import os
-testcase_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "testcases")
+testcase_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testcases")
 
 def inspect(filename: str) -> dict:
     """

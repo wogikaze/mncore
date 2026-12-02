@@ -41,6 +41,22 @@ class LossGradOperator(BaseOperator):
             lines.append(f"fvmul $mauf $t $ln{off}v")
         return lines
 
+    def generate_python(self) -> List[str]:
+        probs, target = (self.get_mapped_var(n) for n in self.inputs[:2])
+        out_var = self.get_output_var_name()
+        self.variable_map[self.outputs[0]] = out_var
+        return [f"    {out_var} = ({probs} - {target}) * {self._scale()}"]
+
+    def generate_cpp(self) -> List[str]:
+        probs, target = (self.get_mapped_var(n) for n in self.inputs[:2])
+        out_var = self.get_output_var_name()
+        rows, cols = self.in_shape(0)
+        self.variable_map[self.outputs[0]] = out_var
+        return [
+            f"    const Matrix<{rows}, {cols}> {out_var} = "
+            f"mul_constant<{rows}, {cols}>(sub<{rows}, {cols}>({probs}, {target}), {self._scale()}f);"
+        ]
+
     def get_memory_layout_tag(self) -> Dict[str, List[str]]:
         return {"inputs": ["default", "default"], "outputs": ["default"]}
 

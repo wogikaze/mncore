@@ -541,7 +541,7 @@ def build_unit_tests(export_dir, output_dir, extra=False, onnx_filename="model.o
     # mntestモードの場合、testcasesディレクトリのVSMファイルを事前にinspect
     vsm_testcases = {}
     if mntest:
-        testcases_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "testcases")
+        testcases_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testcases")
         if os.path.exists(testcases_dir):
             print(f"VSMテストケースを検索中: {testcases_dir}")
             vsm_files = glob.glob(os.path.join(testcases_dir, "*.vsm"))

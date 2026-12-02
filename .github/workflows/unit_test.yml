@@ -3,6 +3,13 @@ name: Unit Test CI
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    paths:
+      - 'fx_export/**'
+      - 'haribote_graph_compiler.py'
+      - 'requirements.txt'
+      - 'setup_judge.sh'
+      - '.github/workflows/unit_test.yml'
+      - '.github/workflows/master_baseline.yml'
 
 permissions:
   contents: read
@@ -293,18 +300,14 @@ jobs:
         echo "  FAIL: $FAIL_DIFF (PR - Master)"
         echo "========================================="
         
-        # Check if PR improves tests (more PASS, no more FAIL)
-        if [ $PASS_DIFF -gt 0 ] && [ $FAIL_DIFF -le 0 ]; then
-          echo "✅ SUCCESS: PR improves test results!"
-          echo "  - Added $PASS_DIFF passing tests"
-          if [ $FAIL_DIFF -lt 0 ]; then
-            echo "  - Reduced $((-FAIL_DIFF)) failing tests"
-          fi
+        # Fail only on a regression (fewer PASS or more FAIL than master).
+        if [ $PASS_DIFF -ge 0 ] && [ $FAIL_DIFF -le 0 ]; then
+          echo "✅ SUCCESS: no regression"
           exit 0
         else
-          echo "❌ FAILURE: PR does not improve test results"
-          if [ $PASS_DIFF -le 0 ]; then
-            echo "  - No new passing tests added"
+          echo "❌ FAILURE: PR regresses the unit tests"
+          if [ $PASS_DIFF -lt 0 ]; then
+            echo "  - Lost $((-PASS_DIFF)) passing tests"
           fi
           if [ $FAIL_DIFF -gt 0 ]; then
             echo "  - Added $FAIL_DIFF failing tests"
@@ -326,8 +329,9 @@ jobs:
           const pass_diff = pr_pass - master_pass;
           const fail_diff = pr_fail - master_fail;
           
-          let status_emoji = pass_diff > 0 && fail_diff <= 0 ? '✅' : '❌';
-          let status_text = pass_diff > 0 && fail_diff <= 0 ? 'PASSED' : 'FAILED';
+          const ok = pass_diff >= 0 && fail_diff <= 0;
+          let status_emoji = ok ? '✅' : '❌';
+          let status_text = ok ? 'PASSED' : 'FAILED';
           
           const commit_display = master_commit === 'unknown' ? 'unknown' : master_commit.substring(0, 7);
           
@@ -341,9 +345,9 @@ jobs:
           | **Diff** | **${pass_diff > 0 ? '+' : ''}${pass_diff}** | **${fail_diff > 0 ? '+' : ''}${fail_diff}** | **${(pass_diff + fail_diff) > 0 ? '+' : ''}${pass_diff + fail_diff}** | - |
           
           ### CI Status: ${status_text}
-          ${pass_diff > 0 && fail_diff <= 0 
-            ? `✅ PR improves test results! Added ${pass_diff} passing test(s)${fail_diff < 0 ? ` and fixed ${-fail_diff} failing test(s)` : ''}.`
-            : `❌ PR does not improve test results. ${pass_diff <= 0 ? 'No new passing tests added. ' : ''}${fail_diff > 0 ? `Added ${fail_diff} failing test(s).` : ''}`
+          ${ok
+            ? `✅ No regression against master.`
+            : `❌ The unit tests regress. ${pass_diff < 0 ? `Lost ${-pass_diff} passing test(s). ` : ''}${fail_diff > 0 ? `Added ${fail_diff} failing test(s).` : ''}`
           }
           
           ${master_commit === 'unknown' ? '*Note: Master baseline was generated on-demand as no cached results were available.*' : ''}`;

@@ -72,6 +72,22 @@ l1bmm $llbi $lln240v'''
         lines = self.REDUCE_MAX.splitlines() + ["nop/3"] + self.SUB.splitlines()
         return lines
 
+    def generate_python(self) -> List[str]:
+        x = self.get_mapped_var(self.inputs[0])
+        out_var = self.get_output_var_name()
+        self.variable_map[self.outputs[0]] = out_var
+        return [f"    {out_var} = {x} - torch.max({x}, dim=-1, keepdim=True)[0]"]
+
+    def generate_cpp(self) -> List[str]:
+        x = self.get_mapped_var(self.inputs[0])
+        out_var = self.get_output_var_name()
+        rows, cols = self.in_shape(0)
+        self.variable_map[self.outputs[0]] = out_var
+        return [
+            f"    const Vector<{rows}> {out_var}_max = row_max<{rows}, {cols}>({x});",
+            f"    const Matrix<{rows}, {cols}> {out_var} = sub_rowvec<{rows}, {cols}>({x}, {out_var}_max);",
+        ]
+
     def get_memory_layout_tag(self) -> Dict[str, List[str]]:
         return {"inputs": ["PE"], "outputs": ["PE"]}
 

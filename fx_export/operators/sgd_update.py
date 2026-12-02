@@ -75,6 +75,28 @@ class SGDUpdateOperator(BaseOperator):
             )
         return lines
 
+    def generate_python(self) -> List[str]:
+        param, grad = (self.get_mapped_var(n) for n in self.inputs[:2])
+        out_var = self.get_output_var_name()
+        self.variable_map[self.outputs[0]] = out_var
+        return [f"    {out_var} = {param} - {self._learning_rate()} * {grad}"]
+
+    def generate_cpp(self) -> List[str]:
+        param, grad = (self.get_mapped_var(n) for n in self.inputs[:2])
+        out_var = self.get_output_var_name()
+        shape = self.in_shape(0)
+        if len(shape) == 2:
+            ty, args = f"Matrix<{shape[0]}, {shape[1]}>", f"{shape[0]}, {shape[1]}"
+        elif len(shape) == 1:
+            ty, args = f"Vector<{shape[0]}>", f"{shape[0]}"
+        else:
+            raise NotImplementedError(f"SGDUpdate: shape {shape}")
+        self.variable_map[self.outputs[0]] = out_var
+        return [
+            f"    const {ty} {out_var} = "
+            f"sub<{args}>({param}, mul_constant<{args}>({grad}, {self._learning_rate()}f));"
+        ]
+
     def get_memory_layout_tag(self) -> Dict[str, List[str]]:
         return {"inputs": ["default", "default"], "outputs": ["default"]}
 

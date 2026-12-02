@@ -35,6 +35,19 @@ class ReluGradOperator(BaseOperator):
             lines.append(f"fvmul $lm{off}v $aluf $ln{off}v")
         return lines
 
+    def generate_python(self) -> List[str]:
+        grad, x = (self.get_mapped_var(n) for n in self.inputs[:2])
+        out_var = self.get_output_var_name()
+        self.variable_map[self.outputs[0]] = out_var
+        return [f"    {out_var} = {grad} * ({x} > 0).to({grad}.dtype)"]
+
+    def generate_cpp(self) -> List[str]:
+        grad, x = (self.get_mapped_var(n) for n in self.inputs[:2])
+        out_var = self.get_output_var_name()
+        rows, cols = self.in_shape(0)
+        self.variable_map[self.outputs[0]] = out_var
+        return [f"    const Matrix<{rows}, {cols}> {out_var} = relu_grad<{rows}, {cols}>({grad}, {x});"]
+
     def get_memory_layout_tag(self) -> Dict[str, List[str]]:
         return {"inputs": ["default", "default"], "outputs": ["default"]}
 
