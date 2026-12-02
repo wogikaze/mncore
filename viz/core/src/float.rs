@@ -292,6 +292,13 @@ pub fn widen(to: Fmt, v: Val) -> u64 {
 /// pseudo-single, and 6 to 9 for half (`hbfn/<n>`). `extended` selects the half-precision
 /// extended representation (`hbfe`).
 pub fn block_float(fmt: Fmt, block: &[u64], keep: u32, extended: bool) -> Vec<u64> {
+    let mut out = vec![0; block.len()];
+    block_float_into(fmt, block, keep, extended, &mut out);
+    out
+}
+
+/// `block_float` into `out` (as long as `block`), without allocating.
+pub fn block_float_into(fmt: Fmt, block: &[u64], keep: u32, extended: bool, out: &mut [u64]) {
     let m = fmt.man_bits;
     let emax = fmt.exp_max();
     let sign_bit = 1u64 << (fmt.width() - 1);
@@ -308,9 +315,8 @@ pub fn block_float(fmt: Fmt, block: &[u64], keep: u32, extended: bool) -> Vec<u6
     if fmt == HALF {
         common += dropped as u64;
     }
-    block
-        .iter()
-        .map(|&v| {
+    for (o, &v) in out.iter_mut().zip(block) {
+        *o = (|| {
             let s = v & sign_bit;
             if common >= emax {
                 return s | (emax << m);
@@ -336,8 +342,8 @@ pub fn block_float(fmt: Fmt, block: &[u64], keep: u32, extended: bool) -> Vec<u6
             }
             let e = if flag { 0 } else { common };
             s | (e << m) | (r as u64 & ((1 << m) - 1))
-        })
-        .collect()
+        })();
+    }
 }
 
 fn round_shift(v: u128, shift: u32) -> u128 {
@@ -401,17 +407,77 @@ pub struct DotGrid {
 
 /// Exact dot product of block-float vectors (SDM 4.5), as a value to be added to c and rounded.
 pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<DotGrid>) {
+    bf_dot_dec(bf, &BfVec::new(bf, a), &BfVec::new(bf, b))
+}
+
+/// A block-float vector of at most 16 elements, decoded for `bf_dot_dec`.
+#[derive(Clone, Copy)]
+pub struct BfVec {
+    /// Bit i: the sign of element i.
+    neg: u16,
+    /// Exponent field and the mantissa bits that take part, of each element.
+    exp: [u16; 16],
+    man: [u64; 16],
+    len: usize,
+    /// The largest exponent field.
+    common: u64,
+    /// Whether every element with a nonzero mantissa has the common exponent.
+    uniform: bool,
+    /// Whether every element with a nonzero mantissa has the common exponent or exponent field
+    /// 0 (the half extended representation).
+    uniform_ext: bool,
+    /// Whether every element has the common exponent, or exponent field 0 in half precision:
+    /// a valid block (`machine::check_bf`).
+    block: bool,
+}
+
+impl BfVec {
+    pub const EMPTY: BfVec =
+        BfVec { neg: 0, exp: [0; 16], man: [0; 16], len: 0, common: 0, uniform: true, uniform_ext: true, block: true };
+
+    #[inline]
+    pub fn new(bf: BfFmt, xs: &[u64]) -> BfVec {
+        let f = bf.fmt;
+        let emax = f.exp_max();
+        let len = xs.len().min(16);
+        let mut v = BfVec { len, ..BfVec::EMPTY };
+        let mut common = 0;
+        for (i, &x) in xs.iter().enumerate().take(len) {
+            let e = (x >> f.man_bits) & emax;
+            v.exp[i] = e as u16;
+            v.man[i] = (x & ((1 << f.man_bits) - 1)) >> (f.man_bits - bf.m);
+            v.neg |= (((x >> (f.width() - 1)) & 1) as u16) << i;
+            common = common.max(e);
+        }
+        let c = common as u16;
+        let half = f == HALF;
+        for i in 0..len {
+            let (e, nonzero) = (v.exp[i], v.man[i] != 0);
+            v.uniform &= !nonzero || e == c;
+            v.uniform_ext &= !nonzero || e == c || e == 0;
+            v.block &= e == c || (half && e == 0);
+        }
+        v.common = common;
+        v
+    }
+
+    /// Whether the elements form a valid block-float block (see `machine::check_bf`).
+    pub fn is_block(&self) -> bool {
+        self.block
+    }
+
+    #[inline]
+    fn el(&self, i: usize) -> (bool, u64, u64) {
+        ((self.neg >> i) & 1 == 1, self.exp[i] as u64, self.man[i])
+    }
+}
+
+/// `bf_dot` of decoded vectors.
+pub fn bf_dot_dec(bf: BfFmt, a: &BfVec, b: &BfVec) -> (Val, Option<DotGrid>) {
     let f = bf.fmt;
     let emax = f.exp_max();
-    let decode = |v: u64| {
-        let neg = (v >> (f.width() - 1)) & 1 == 1;
-        let e = (v >> f.man_bits) & emax;
-        let mant = (v & ((1 << f.man_bits) - 1)) >> (f.man_bits - bf.m);
-        (neg, e, mant as u128)
-    };
     // The half extended representation stores exponent 0 for "common exponent - 6".
-    let common = |xs: &[u64]| xs.iter().map(|&v| (v >> f.man_bits) & emax).max().unwrap_or(0);
-    let (ca, cb) = (common(a), common(b));
+    let (ca, cb) = (a.common, b.common);
     // The adder grid is the smallest kept partial product for the common exponents (see
     // align_c). With BF mantissa bits weighted 2^(1-j), it is 2^(ca + cb - 2 bias + 2 - low),
     // where low is the largest j + k that is kept.
@@ -450,10 +516,64 @@ pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<DotGrid>) {
         };
         Some(DotGrid { at: ep + 2 - low, drop })
     };
-    let mut terms: Vec<(bool, u128, i32)> = Vec::new();
-    for (&x, &y) in a.iter().zip(b) {
-        let (na, mut ea, ma) = decode(x);
-        let (nb, mut eb, mb) = decode(y);
+    let n = a.len.min(b.len);
+    // Every product has the exponent of the product of the common exponents, unless an element
+    // is off the common exponent (an invalid block) or the low partial products are dropped:
+    // a half product with extended factors is shifted right by 6 (12) bits onto that grid. The
+    // products are then summed exactly as integers.
+    let half_ext = f.exp_bits == HALF.exp_bits && bf.m == HALF.man_bits;
+    let drops_low = f.mul_full_bits.is_some() && bf.m == f.man_bits;
+    let fast = !drops_low
+        && if half_ext && (!a.uniform || !b.uniform) {
+            a.uniform_ext && b.uniform_ext && ca >= 6 && cb >= 6
+        } else {
+            a.uniform && b.uniform
+        };
+    if fast {
+        let e = ca as i32 + cb as i32 - 2 * f.bias() - 2 * (bf.m as i32 - 1);
+        let mut int: i128 = 0;
+        if half_ext {
+            // Products of 9-bit mantissas.
+            let mut sum: i64 = 0;
+            for i in 0..n {
+                let ((na, ea, ma), (nb, eb, mb)) = (a.el(i), b.el(i));
+                let mut p = ma * mb;
+                let ext = u32::from(ea == 0) + u32::from(eb == 0);
+                if ext > 0 && p != 0 {
+                    let sh = 6 * ext;
+                    p = (p >> sh) + u64::from(ext_product_round_up(sh, ma as u32, mb as u32));
+                }
+                sum += if na ^ nb { -(p as i64) } else { p as i64 };
+            }
+            int = sum as i128;
+        } else if bf.m <= 26 {
+            // 16 products of at most 52 bits fit an i64.
+            let mut sum: i64 = 0;
+            for i in 0..n {
+                let ((na, _, ma), (nb, _, mb)) = (a.el(i), b.el(i));
+                let p = (ma * mb) as i64;
+                sum += if na ^ nb { -p } else { p };
+            }
+            int = sum as i128;
+        } else {
+            for i in 0..n {
+                let ((na, _, ma), (nb, _, mb)) = (a.el(i), b.el(i));
+                let p = (ma as u128 * mb as u128) as i128;
+                int += if na ^ nb { -p } else { p };
+            }
+        }
+        if int == 0 {
+            return (Val::Zero { neg: false }, grid);
+        }
+        return (Val::Fin { neg: int < 0, sig: int.unsigned_abs(), exp: e }, grid);
+    }
+    // A matrix row has at most 16 elements.
+    let mut terms = [(false, 0u128, 0i32); 16];
+    let mut n_terms = 0;
+    for i in 0..n {
+        let (na, mut ea, ma) = a.el(i);
+        let (nb, mut eb, mb) = b.el(i);
+        let (ma, mb) = (ma as u128, mb as u128);
         let neg = na ^ nb;
         if ma == 0 || mb == 0 {
             continue;
@@ -496,15 +616,17 @@ pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<DotGrid>) {
         }
         // value = Ma * Mb * 2^(ea + eb - 2 bias - 2 (m - 1))
         let e = ea as i32 + eb as i32 - 2 * f.bias() - 2 * (bf.m as i32 - 1) + ext_shift;
-        terms.push((neg, p, e));
+        terms[n_terms] = (neg, p, e);
+        n_terms += 1;
     }
+    let terms = &terms[..n_terms];
     let Some(min_e) = terms.iter().map(|t| t.2).min() else {
         return (Val::Zero { neg: false }, grid);
     };
     let mut acc: Val = Val::Zero { neg: false };
     let mut int: i128 = 0;
     let mut exact = true;
-    for &(neg, p, e) in &terms {
+    for &(neg, p, e) in terms {
         let sh = (e - min_e) as u32;
         if sh > 16 || p.leading_zeros() < sh + 4 {
             exact = false;
@@ -520,7 +642,7 @@ pub fn bf_dot(bf: BfFmt, a: &[u64], b: &[u64]) -> (Val, Option<DotGrid>) {
         return (Val::Fin { neg: int < 0, sig: int.unsigned_abs(), exp: min_e }, grid);
     }
     // Invalid block-float input (exponents differ widely): undefined in the SDM.
-    for &(neg, p, e) in &terms {
+    for &(neg, p, e) in terms {
         acc = add_exact(acc, Val::Fin { neg, sig: p, exp: e });
     }
     (acc, grid)

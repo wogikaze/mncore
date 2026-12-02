@@ -364,17 +364,28 @@ pub struct Machine {
     /// Lines executed by the generic path and by the PE-local fast path.
     pub slow_steps: u64,
     pub fast_steps: u64,
+    /// The implicit `$mreadf` update of the last forwarding step without `?mread` (precision and
+    /// face of the transposed read), not yet written to the PEs. See `sync`.
+    pending_mreadf: Option<(Prec, usize)>,
+    /// The implicit `$lbf` update of the last forwarding step without an L1BM-to-PE transfer
+    /// (one value per L1B), not yet written to the PEs. See `sync`.
+    pending_lbf: Option<Vec<[Bus; 4]>>,
 }
 
-/// A pending write to a matrix register: MAB, face, physical row, and the 8 words of the row.
+/// A pending write of one row of a MAB's matrix register: face, physical row, and the 8 words.
+#[derive(Clone, Copy, Default)]
 struct MatWrite {
-    expr: u16,
-    cycle: usize,
-    mab: usize,
-    side: usize,
-    phys_row: usize,
-    /// Words to write; `None` keeps the old word.
-    words: [Option<u32>; 8],
+    cycle: u8,
+    side: u8,
+    phys_row: u8,
+    words: [u32; 8],
+}
+
+/// The matrix register rows one `?mwrite` writes in one MAB, in cycle order.
+#[derive(Clone, Copy, Default)]
+struct MabWrites {
+    n: u8,
+    rows: [MatWrite; 8],
 }
 
 /// One computed output of an expression: the value for each PE and cycle, and the mask flags.
@@ -440,6 +451,7 @@ impl Machine {
     ///
     /// Panics if `topo` is invalid (see `Topology::validate`).
     pub fn with_topology(topo: Topology) -> Machine {
+        init_threads();
         if let Err(e) = topo.validate() {
             panic!("invalid topology: {e}");
         }
@@ -466,6 +478,52 @@ impl Machine {
             mask_state: MaskState::default(),
             slow_steps: 0,
             fast_steps: 0,
+            pending_mreadf: None,
+            pending_lbf: None,
+        }
+    }
+
+    /// Writes the implicit `$mreadf` and `$lbf` updates that steps defer until a later step
+    /// reads the register or changes what the update reads. Almost every step makes one, and
+    /// few steps read them, so writing them to every PE each step would dominate. Call this
+    /// before reading `pes[..].mreadf` or `.lbf` directly (`Sim` does it after `run` and `exec`).
+    pub fn sync(&mut self) {
+        if let Some((prec, side)) = self.pending_mreadf.take() {
+            self.write_implied_mread(prec, side);
+        }
+        self.write_pending_lbf();
+    }
+
+    fn write_pending_lbf(&mut self) {
+        if let Some(vals) = self.pending_lbf.take() {
+            let per_l1b = self.pes.len() / vals.len();
+            for (ps, v) in self.pes.chunks_mut(per_l1b).zip(&vals) {
+                for p in ps {
+                    p.lbf = *v;
+                }
+            }
+        }
+    }
+
+    /// Writes the deferred updates a step can observe: before it reads `$mreadf` or `$lbf`, or
+    /// writes the matrix registers an implicit `$mreadf` update reads.
+    fn sync_for(&mut self, exprs: &[Expr]) {
+        if self.tracer.borrow().is_some() {
+            return self.sync();
+        }
+        let reads = |k: FwdKind| {
+            exprs
+                .iter()
+                .any(|e| e.srcs.iter().any(|s| matches!(s, Operand::Forward { kind, .. } if *kind == k)))
+        };
+        if self.pending_mreadf.is_some()
+            && (reads(FwdKind::Mreadf) || exprs.iter().any(|e| matches!(e.op, Op::MatWrite { .. })))
+        {
+            let (prec, side) = self.pending_mreadf.take().unwrap();
+            self.write_implied_mread(prec, side);
+        }
+        if reads(FwdKind::Lbf) {
+            self.write_pending_lbf();
         }
     }
 
@@ -611,8 +669,10 @@ impl Machine {
             self.check_pe_ranges(exprs)?;
         }
         check_alu_rounding(exprs)?;
+        self.sync_for(exprs);
         let implied_lbf = self.implied_lbf(exprs)?;
-        if let Some(fast) = self.step_fast(exprs, implied_lbf.as_deref()) {
+        let mut implied_lbf = implied_lbf;
+        if let Some(fast) = self.step_fast(exprs, &mut implied_lbf) {
             self.fast_steps += 1;
             return fast;
         }
@@ -620,7 +680,8 @@ impl Machine {
         let noforward = exprs.iter().any(|e| e.op == Op::Noforward);
         let single_line_mask = exprs.iter().any(|e| e.dsts.iter().any(has_mask));
         let mut outputs: Vec<(&Expr, Output)> = Vec::new();
-        let mut mat_writes: Vec<MatWrite> = Vec::new();
+        // Per `?mwrite` expression: its index and the rows of each MAB.
+        let mut mat_writes: Vec<(u16, Vec<MabWrites>)> = Vec::new();
         let mut block_writes = crate::blocks::BlockWrites::default();
         for (ei, e) in exprs.iter().enumerate() {
             if let Some(t) = self.tracer.borrow_mut().as_mut() {
@@ -634,7 +695,7 @@ impl Machine {
             match &e.op {
                 Op::Noforward | Op::Wait(_) => continue,
                 Op::MatWrite { prec } => {
-                    mat_writes.extend(self.compute_mwrite(e, *prec)?);
+                    mat_writes.push((ei as u16, self.compute_mwrite(e, *prec)?));
                     continue;
                 }
                 Op::L1(op) if !is_l1_to_pe(e) => {
@@ -645,10 +706,25 @@ impl Machine {
                         Operand::Mem { ext: true, .. } | Operand::Forward { ext: true, .. }
                     );
                     let mut vals = vec![[[0u32; 4]; 4]; self.pes.len()];
-                    for pe in 0..self.pes.len() {
-                        for c in 0..4 {
-                            vals[pe][c] = self.read_raw(pe, src, c)?;
+                    if self.tracer.borrow().is_some() {
+                        for pe in 0..self.pes.len() {
+                            for c in 0..4 {
+                                vals[pe][c] = self.read_raw(pe, src, c)?;
+                            }
                         }
+                    } else {
+                        let r = self.pe_read();
+                        let per_pe: Vec<Result<(), ExecError>> = vals
+                            .par_iter_mut()
+                            .enumerate()
+                            .map(|(pe, v)| {
+                                for (c, b) in v.iter_mut().enumerate() {
+                                    *b = r.raw(pe, src, c)?;
+                                }
+                                Ok(())
+                            })
+                            .collect();
+                        per_pe.into_iter().collect::<Result<(), _>>()?;
                     }
                     let dst = e
                         .dsts
@@ -686,12 +762,18 @@ impl Machine {
         // word, each cycle writes the PE side first and then the L2BM side, whatever the order
         // of the expressions in the VSM line (machine code has no order; measured with the
         // official emulator).
-        block_writes
-            .l1bm
-            .sort_by_key(|&(_, _, _, c, ei)| (c, matches!(exprs[ei as usize].op, Op::L2(_))));
+        // The writes of one expression come in cycle order for each L1B, so the order of the
+        // writes to each long word only changes when several expressions write L1BM.
+        let first_expr = block_writes.l1bm_writes().next().map(|w| w.4);
+        if block_writes.l1bm_writes().any(|w| Some(w.4) != first_expr) {
+            let key = |&(_, _, _, c, ei): &(usize, usize, u64, u8, u16)| (c, matches!(exprs[ei as usize].op, Op::L2(_)));
+            for writes in &mut block_writes.l1bm {
+                writes.sort_by_key(key);
+            }
+        }
         let new_lbi = block_writes.lbi.take();
         if let Some(t) = self.tracer.borrow_mut().as_mut() {
-            for &(b, a, v, c, ei) in &block_writes.l1bm {
+            for &(b, a, v, c, ei) in block_writes.l1bm_writes() {
                 t.expr = ei;
                 t.l1bm(b, c as usize, true, a as u32, v);
             }
@@ -715,18 +797,20 @@ impl Machine {
                 }
             }
         }
-        for w in mat_writes {
+        for (ei, writes) in mat_writes {
             if let Some(t) = self.tracer.borrow_mut().as_mut() {
-                t.expr = w.expr;
-                let words: Vec<u32> = w.words.iter().map(|v| v.unwrap_or(0)).collect();
-                t.mat(w.mab, w.cycle, w.side, w.phys_row, &words);
-            }
-            let row = &mut self.mats[w.mab][w.side][w.phys_row];
-            for (i, v) in w.words.iter().enumerate() {
-                if let Some(v) = v {
-                    row[i] = *v;
+                t.expr = ei;
+                for (mab, w) in writes.iter().enumerate() {
+                    for r in &w.rows[..w.n as usize] {
+                        t.mat(mab, r.cycle as usize, r.side as usize, r.phys_row as usize, &r.words);
+                    }
                 }
             }
+            self.mats.par_iter_mut().zip(writes.par_iter()).for_each(|(face, w)| {
+                for r in &w.rows[..w.n as usize] {
+                    face[r.side as usize][r.phys_row as usize] = r.words;
+                }
+            });
         }
         let tracing = self.tracer.borrow().is_some();
         let mask_state = self.mask_state;
@@ -738,7 +822,9 @@ impl Machine {
         for (ei, (e, out)) in outputs.iter().enumerate() {
             let flush = e.flush;
             if !tracing {
-                self.write_output_parallel(e, out, flush, single_line_mask, mask_state)?;
+                // The forwarding register gets the same value in the same pass.
+                let fwd = if noforward { None } else { out.fwd };
+                self.write_output_parallel(e, out, flush, single_line_mask, mask_state, fwd)?;
                 continue;
             }
             let expr_index = exprs.iter().position(|x| std::ptr::eq(x, *e)).unwrap_or(ei) as u16;
@@ -777,11 +863,17 @@ impl Machine {
                     .map(|(_, o)| o)
                     .filter(|o| o.fwd == Some(k))
                     .collect();
+                // A step's own transfer replaces the whole register, and a deferred update.
+                match k {
+                    FwdKind::Mreadf => self.pending_mreadf = None,
+                    FwdKind::Lbf if !mine.is_empty() => self.pending_lbf = None,
+                    _ => {}
+                }
                 self.fwd_error[fwd_index(k)] = if mine.is_empty() && k == FwdKind::Mreadf {
                     self.implied_mread(exprs);
                     None
                 } else if mine.is_empty() && k == FwdKind::Lbf {
-                    self.set_implied_lbf(implied_lbf.as_deref())
+                    self.set_implied_lbf(implied_lbf.take())
                 } else if mine.is_empty() {
                     Some(format!("{} is disabled", unit_name(k)))
                 } else {
@@ -789,7 +881,7 @@ impl Machine {
                         .find_map(|o| o.poison.as_ref().map(|p| p.msg.clone()))
                 };
             }
-            for (e, out) in &outputs {
+            for (e, out) in outputs.iter().filter(|_| tracing) {
                 let Some(kind) = out.fwd else { continue };
                 self.pes.par_iter_mut().enumerate().for_each(|(pe, p)| {
                     for c in 0..4 {
@@ -808,7 +900,10 @@ impl Machine {
                 });
             }
         }
-        self.pes.par_iter_mut().for_each(Pe::commit_mask);
+        // Only `$omr` destinations write the mask registers.
+        if exprs.iter().any(|e| e.dsts.iter().any(|d| matches!(d, Operand::Omr { .. }))) {
+            self.pes.par_iter_mut().for_each(Pe::commit_mask);
+        }
         Ok(())
     }
 
@@ -828,18 +923,18 @@ impl Machine {
             return Ok(None);
         }
         if exprs.iter().any(|e| matches!(e.op, Op::L1(_))) {
-            return Ok(Some(vec![[[0; 4]; 4]; self.pes.len()]));
+            return Ok(Some(vec![[[0; 4]; 4]; self.blocks.l1bm.len()]));
         }
-        let src = Operand::L1bm { wl: 2, addr: Some(0) };
-        Ok(Some(self.blocks.l1_to_pe(crate::blockop::L1Op::Pbcast, &src)?.0))
+        Ok(Some(self.blocks.lb0_pbcast()?))
     }
 
-    /// Writes the `$lbf` of `implied_lbf` and returns the new error state of `$lbf`.
-    fn set_implied_lbf(&mut self, implied: Option<&[[Bus; 4]]>) -> Option<String> {
+    /// Defers the `$lbf` update of `implied_lbf` (one value per L1B, the same for each of its
+    /// PEs; see `sync`) and returns the new error state of `$lbf`.
+    fn set_implied_lbf(&mut self, implied: Option<Vec<[Bus; 4]>>) -> Option<String> {
         let Some(vals) = implied else {
             return self.fwd_error[fwd_index(FwdKind::Lbf)].clone();
         };
-        self.pes.par_iter_mut().zip(vals.par_iter()).for_each(|(p, v)| p.lbf = *v);
+        self.pending_lbf = Some(vals);
         None
     }
 
@@ -852,11 +947,16 @@ impl Machine {
     /// `fvpassa` like `fmread $ly0` and `hmwrite ... $lx2` like `hmread $lly0`
     /// (tests/matrix_reference.rs).
     fn implied_mread(&mut self, exprs: &[Expr]) {
-        let (prec, side) = implied_mread_source(exprs);
+        self.pending_mreadf = Some(implied_mread_source(exprs));
+    }
+
+    fn write_implied_mread(&mut self, prec: Prec, side: usize) {
         let Machine { pes, mats, .. } = self;
-        pes.par_iter_mut().enumerate().for_each(|(pe, p)| {
-            for c in 0..4 {
-                p.mreadf[c] = mread_bus(&mats[pe / 4], side, prec, 0, pe % 4, c);
+        pes.par_chunks_mut(4).zip(mats.par_iter()).for_each(|(ps, face)| {
+            for (pe, p) in ps.iter_mut().enumerate() {
+                for c in 0..4 {
+                    p.mreadf[c] = mread_bus(face, side, prec, 0, pe, c);
+                }
             }
         });
     }
@@ -1434,7 +1534,7 @@ impl Machine {
     /// in a second pass. No ALU/MAU-only line reads another PE's state, so each PE can compute
     /// all of its expressions and then write them, provided every read of the step happens
     /// before that PE's writes. Lines with msl/msr, L1/L2, matrix or tracing stay generic.
-    fn step_fast(&mut self, exprs: &[Expr], implied_lbf: Option<&[[Bus; 4]]>) -> Option<Result<(), ExecError>> {
+    fn step_fast(&mut self, exprs: &[Expr], implied_lbf: &mut Option<Vec<[Bus; 4]>>) -> Option<Result<(), ExecError>> {
         if self.tracer.borrow().is_some() || exprs.len() > MAX_STEP_EXPRS {
             return None;
         }
@@ -1478,7 +1578,7 @@ impl Machine {
                     self.implied_mread(exprs);
                     None
                 } else if kind == FwdKind::Lbf {
-                    self.set_implied_lbf(implied_lbf)
+                    self.set_implied_lbf(implied_lbf.take())
                 } else {
                     Some(format!("{} is disabled", unit_name(kind)))
                 };
@@ -1494,6 +1594,7 @@ impl Machine {
         flush: Option<MaskSel>,
         single_line_mask: bool,
         mask_state: MaskState,
+        fwd: Option<FwdKind>,
     ) -> Result<(), ExecError> {
         let Machine { pes, mem, .. } = self;
         let Mem {
@@ -1543,6 +1644,13 @@ impl Machine {
                             poison,
                         )?;
                     }
+                    match fwd {
+                        Some(FwdKind::Aluf) => p.aluf[c] = bus,
+                        Some(FwdKind::Mauf) => p.mauf[c] = bus,
+                        Some(FwdKind::Mreadf) => p.mreadf[c] = bus,
+                        Some(FwdKind::Lbf) => p.lbf[c] = bus,
+                        None => {}
+                    }
                 }
                 Ok(())
             })
@@ -1570,54 +1678,53 @@ impl Machine {
             topo,
         } = mem;
         let topo = &*topo;
-        thread_pool().install(|| {
-            pes.par_iter_mut()
-                .zip(lm0.par_chunks_mut(LM_WORDS))
-                .zip(lm1.par_chunks_mut(LM_WORDS))
-                .zip(grf0.par_chunks_mut(GRF_WORDS))
-                .zip(grf1.par_chunks_mut(GRF_WORDS))
-                .enumerate()
-                .try_for_each(|(pe, ((((p, lm0), lm1), grf0), grf1))| {
-                    let mut memory = MemPe {
-                        lm0,
-                        lm1,
-                        grf0,
-                        grf1,
-                        topo,
-                    };
-                    run_fast_pe(
-                        p,
-                        &mut memory,
-                        fwd_error,
-                        &mask_state,
-                        exprs,
-                        single_line_mask,
-                        update_forward,
-                        pe,
-                    )
-                })
-        })
+        pes.par_iter_mut()
+            .zip(lm0.par_chunks_mut(LM_WORDS))
+            .zip(lm1.par_chunks_mut(LM_WORDS))
+            .zip(grf0.par_chunks_mut(GRF_WORDS))
+            .zip(grf1.par_chunks_mut(GRF_WORDS))
+            .enumerate()
+            .try_for_each(|(pe, ((((p, lm0), lm1), grf0), grf1))| {
+                let mut memory = MemPe {
+                    lm0,
+                    lm1,
+                    grf0,
+                    grf1,
+                    topo,
+                };
+                run_fast_pe(
+                    p,
+                    &mut memory,
+                    fwd_error,
+                    &mask_state,
+                    exprs,
+                    single_line_mask,
+                    update_forward,
+                    pe,
+                )
+            })
     }
 }
 
-/// Worker pool for the PE-local path. SMT threads hurt this workload, so default to the
-/// physical-core count (half the logical count on machines with more than six logical CPUs).
-fn thread_pool() -> &'static rayon::ThreadPool {
-    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
-    POOL.get_or_init(|| {
-        let logical = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1);
-        let threads = std::env::var("RAYON_NUM_THREADS")
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .filter(|&n| n > 0)
-            .unwrap_or_else(|| if logical <= 6 { logical } else { (logical + 1) / 2 });
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .expect("build simulator thread pool")
-    })
+/// Sizes rayon's global pool, which every parallel loop of a step uses, unless
+/// `RAYON_NUM_THREADS` sets the size or the pool already exists. A step runs many short
+/// parallel loops, and SMT threads make them much slower, so the default is the physical-core
+/// count (half the logical count on machines with more than six logical CPUs): on a 6-core,
+/// 12-thread Ryzen 5 5500 under WSL, the SDK's MNIST training step takes 3.3 s with 6 threads
+/// and 10 s with 12.
+fn init_threads() {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            if std::env::var_os("RAYON_NUM_THREADS").is_some() {
+                return;
+            }
+            let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+            let threads = if logical <= 6 { logical } else { logical.div_ceil(2) };
+            let _ = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global();
+        });
+    }
 }
 
 fn fwd_index(k: FwdKind) -> usize {
@@ -2241,63 +2348,16 @@ impl Machine {
         }
     }
 
-    /// Reads the raw elements of an operand for mwrite / matrix-vector input, applying the
-    /// sign inversion, precision extension and rounding options. Values keep their bit pattern,
-    /// because block-float values must not be normalized.
-    /// Reads `n` elements of format `f` from an operand, applying `-`, `e` and `r`. With
-    /// `signed_zero` (the `?mwrite` input), `e` keeps the sign of a zero: the official emulator
-    /// writes `-0` as `0x8000...` (tests/matrix_reference.rs).
-    fn read_raw_elems(
-        &self,
-        pe: usize,
-        op: &Operand,
-        f: Fmt,
-        n: usize,
-        cycle: usize,
-        signed_zero: bool,
-    ) -> Result<Vec<u64>, ExecError> {
-        let bus = self.read_raw(pe, op, cycle)?;
-        let (neg, ext, rnd) = match op {
-            Operand::Mem { neg, ext, rnd, .. } | Operand::Forward { neg, ext, rnd, .. } => {
-                (*neg, *ext, *rnd)
-            }
-            _ => (false, false, false),
-        };
-        let raw_fmt = if ext {
-            lower(f).ok_or_else(|| ExecError::Unsupported("extension below half".into()))?
-        } else if rnd {
-            higher(f).ok_or_else(|| ExecError::Unsupported("rounding from above double".into()))?
-        } else {
-            f
-        };
-        let raw = unpack(&bus, raw_fmt.width(), n);
-        Ok(raw
-            .into_iter()
-            .map(|r| {
-                let v = if raw_fmt == f {
-                    r
-                } else if rnd && f == HALF {
-                    // The same field-wise rounding as the ALU `r` (no flush, -0 and the mantissa
-                    // of infinity kept; tests/matrix_reference/mwrite_hr).
-                    float::round_single_to_half(r)
-                } else {
-                    match float::decode(raw_fmt, r) {
-                        float::Val::Zero { neg: true } if ext && signed_zero => {
-                            1 << (f.width() - 1)
-                        }
-                        d => float::encode(f, d),
-                    }
-                };
-                if neg {
-                    v ^ (1 << (f.width() - 1))
-                } else {
-                    v
-                }
-            })
-            .collect())
+    /// Reads operands for one PE and cycle without the tracer, from parallel code.
+    fn pe_read(&self) -> PeRead<'_> {
+        PeRead {
+            pes: &self.pes,
+            mem: &self.mem,
+            fwd_error: &self.fwd_error,
+        }
     }
 
-    fn compute_mwrite(&self, e: &Expr, prec: Prec) -> Result<Vec<MatWrite>, ExecError> {
+    fn compute_mwrite(&self, e: &Expr, prec: Prec) -> Result<Vec<MabWrites>, ExecError> {
         let Some(Operand::Mat {
             y,
             wl,
@@ -2309,59 +2369,36 @@ impl Machine {
                 e.text
             )));
         };
-        let side = *y as usize;
-        let f = prec_fmt(prec);
-        let (rows, step) = mat_shape(prec);
         let two_rows = prec == Prec::H && *wl == 4;
-        // Elements each PE supplies per cycle: d 1, f/g 2, h 4 (8 with two rows).
-        let per_pe = match prec {
-            Prec::D => 1,
-            Prec::H => {
-                if two_rows {
-                    8
-                } else {
-                    4
-                }
-            }
-            _ => 2,
+        let cfg = MwriteCfg {
+            side: *y as usize,
+            f: prec_fmt(prec),
+            shape: mat_shape(prec),
+            two_rows,
+            // Elements each PE supplies per cycle: d 1, f/g 2, h 4 (8 with two rows).
+            per_pe: match prec {
+                Prec::D => 1,
+                Prec::H if two_rows => 8,
+                Prec::H => 4,
+                _ => 2,
+            },
+            addr: *addr as usize,
         };
-        let mut out = Vec::new();
-        for mab in 0..self.mats.len() {
-            for c in 0..4 {
-                let mut elems: Vec<u64> = Vec::with_capacity(per_pe * 4);
-                for p in 0..4 {
-                    elems.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[0], f, per_pe, c, true)?);
-                }
-                let nrows = if two_rows { 2 } else { 1 };
-                for k in 0..nrows {
-                    // The row of a two-row write is rounded down to even (the official
-                    // emulator ignores bit 0; the assembler accepts an odd row).
-                    let row = if two_rows {
-                        ((*addr as usize & !1) + 2 * c) % rows + k
-                    } else {
-                        (*addr as usize + c) % rows
-                    };
-                    let row_elems: Vec<u64> = if two_rows {
-                        // row a: halves 0..3 of each PE; row a+1: halves 4..7.
-                        (0..16)
-                            .map(|j| elems[(j / 4) * 8 + k * 4 + j % 4])
-                            .collect()
-                    } else {
-                        elems.clone()
-                    };
-                    let words = pack_row(&row_elems, f.width());
-                    let expr = self.tracer.borrow().as_ref().map(|t| t.expr).unwrap_or(0);
-                    out.push(MatWrite {
-                        expr,
-                        cycle: c,
-                        mab,
-                        side,
-                        phys_row: row * step,
-                        words: words.map(Some),
-                    });
-                }
-            }
-        }
+        let mut out = vec![MabWrites::default(); self.mats.len()];
+        let errors: Vec<Result<(), ExecError>> = if self.tracer.borrow().is_some() {
+            let r = TracedRead(self);
+            out.iter_mut()
+                .enumerate()
+                .map(|(mab, w)| Ok(*w = mwrite_mab(&r, &e.srcs[0], &cfg, mab)?))
+                .collect()
+        } else {
+            let r = self.pe_read();
+            out.par_iter_mut()
+                .enumerate()
+                .map(|(mab, w)| Ok(*w = mwrite_mab(&r, &e.srcs[0], &cfg, mab)?))
+                .collect()
+        };
+        errors.into_iter().collect::<Result<(), _>>()?;
         Ok(out)
     }
 
@@ -2451,7 +2488,6 @@ impl Machine {
                 e.text
             )));
         };
-        let side = *side_y as usize;
         let (bf, fx, fy, fout) = match prec {
             Prec::D => (
                 float::BF_DOUBLE,
@@ -2477,77 +2513,49 @@ impl Machine {
             Prec::G => (2, 2),
             _ => (4, 4),
         };
-        let (rows, _) = mat_shape(prec);
+        let cfg = MatCfg {
+            prec,
+            side: *side_y as usize,
+            fma: kind == MauKind::Fma,
+            half,
+            bf,
+            fx,
+            fy,
+            fout,
+            nx,
+            ny,
+            rows: mat_shape(prec).0,
+        };
         let mut bus = vec![[[0u32; 4]; 4]; self.pes.len()];
         let mut flags = vec![[0u8; 4]; self.pes.len()];
+        // Per MAB: the invalid block-float message of each cycle, if any.
+        let per_mab: Vec<Result<[Option<String>; 4], ExecError>> = if self.tracer.borrow().is_some() {
+            let r = TracedRead(self);
+            bus.chunks_mut(4)
+                .zip(flags.chunks_mut(4))
+                .enumerate()
+                .map(|(mab, (b, fl))| mat_mab(&r, &self.mats[mab], &cfg, e, mab, b, fl))
+                .collect()
+        } else {
+            let r = self.pe_read();
+            let mats = &self.mats;
+            bus.par_chunks_mut(4)
+                .zip(flags.par_chunks_mut(4))
+                .enumerate()
+                .map(|(mab, (b, fl))| mat_mab(&r, &mats[mab], &cfg, e, mab, b, fl))
+                .collect()
+        };
+        // Invalid block-float input poisons the MAB's results of that cycle.
         let mut poison: Option<Poison> = None;
-        for mab in 0..self.mats.len() {
-            for c in 0..4 {
-                let mut x: Vec<u64> = Vec::new();
-                let mut yv: Vec<Val> = Vec::new();
+        for (mab, msgs) in per_mab.into_iter().enumerate() {
+            for (c, msg) in msgs?.into_iter().enumerate() {
+                let Some(msg) = msg else { continue };
+                let pz = poison.get_or_insert_with(|| Poison {
+                    msg,
+                    at: vec![[false; 4]; self.pes.len()],
+                });
                 for p in 0..4 {
-                    x.extend(self.read_raw_elems(mab * 4 + p, &e.srcs[1], fx, nx, c, false)?);
-                    if kind == MauKind::Fma {
-                        let raw = self.read_raw_elems(mab * 4 + p, &e.srcs[2], fy, ny, c, false)?;
-                        yv.extend(raw.into_iter().map(|r| float::decode(fy, r)));
-                    } else {
-                        yv.extend((0..ny).map(|_| Val::Zero { neg: false }));
-                    }
-                }
-                let active = |i: usize| match half {
-                    Some('u') => i < 2,
-                    Some('d') => i >= 2,
-                    _ => true,
-                };
-                // Invalid block-float input poisons this MAB's results of this cycle.
-                let mut bad = check_bf(fx, &x, "the vector input").err();
-                for i in (0..rows).filter(|&i| active(i)) {
-                    if bad.is_some() {
-                        break;
-                    }
-                    let cols: Vec<u64> = (0..rows)
-                        .map(|j| self.mat_get(mab, side, prec, i, j))
-                        .collect();
-                    let row: Vec<u64> = if prec == Prec::F {
-                        cols.iter().step_by(2).copied().collect()
-                    } else {
-                        cols
-                    };
-                    bad = check_bf(fx, &row, "a matrix row").err();
-                }
-                if let Some(ExecError::Runtime(msg)) = bad {
-                    let pz = poison.get_or_insert_with(|| Poison {
-                        msg,
-                        at: vec![[false; 4]; self.pes.len()],
-                    });
-                    for p in 0..4 {
-                        pz.at[mab * 4 + p][c] = true;
-                    }
-                }
-                let out: Vec<u64> = (0..rows)
-                    .map(|i| {
-                        let dot = if active(i) {
-                            let arow: Vec<u64> = match prec {
-                                // fmfma uses columns 0, 2, 4, 6.
-                                Prec::F => (0..4)
-                                    .map(|j| self.mat_get(mab, side, prec, i, 2 * j))
-                                    .collect(),
-                                _ => (0..rows)
-                                    .map(|j| self.mat_get(mab, side, prec, i, j))
-                                    .collect(),
-                            };
-                            float::bf_dot(bf, &arow, &x)
-                        } else {
-                            (Val::Zero { neg: false }, None)
-                        };
-                        float::mat_fma(fout, dot, yv[i])
-                    })
-                    .collect();
-                let per_pe = rows / 4;
-                for p in 0..4 {
-                    let o = &out[p * per_pe..(p + 1) * per_pe];
-                    bus[mab * 4 + p][c] = pack(o, fout.width());
-                    flags[mab * 4 + p][c] = mau_flags(o, fout);
+                    pz.at[mab * 4 + p][c] = true;
                 }
             }
         }
@@ -2573,100 +2581,40 @@ impl Machine {
             _ => f.man_bits,
         };
         let extended = name == AluOp::Bfe;
-        let blocks: Vec<Vec<(usize, usize)>> = match prec {
-            Prec::D => vec![(0..4).map(|p| (p, 0)).collect()],
-            Prec::F => vec![
-                (0..4).map(|p| (p, 0)).collect(),
-                (0..4).map(|p| (p, 1)).collect(),
-            ],
-            Prec::G => vec![(0..4).flat_map(|p| [(p, 0), (p, 1)]).collect()],
-            _ => vec![
-                (0..4).flat_map(|p| (0..4).map(move |k| (p, k))).collect(),
-                (0..4).flat_map(|p| (4..8).map(move |k| (p, k))).collect(),
-            ],
-        };
-        let w = f.width();
+        let src = &e.srcs[0];
         let mut bus = vec![[[0u32; 4]; 4]; self.pes.len()];
         if self.tracer.borrow().is_none() {
             let pes = &self.pes;
             let mem = &self.mem;
             let fwd_error = &self.fwd_error;
-            let src = &e.srcs[0];
-            bus.par_chunks_mut(4)
+            let per_mab: Vec<Result<(), ExecError>> = bus
+                .par_chunks_mut(4)
                 .enumerate()
-                .try_for_each(|(mab, chunk)| -> Result<(), ExecError> {
+                .map(|(mab, chunk)| {
                     for c in 0..4 {
-                        let ins: Vec<Bus> = (0..4)
-                            .map(|p| {
-                                read_alu_input_pe(
-                                    &pes[mab * 4 + p],
-                                    mem,
-                                    fwd_error,
-                                    mab * 4 + p,
-                                    src,
-                                    Some(prec),
-                                    c,
-                                )
-                            })
-                            .collect::<Result<_, _>>()?;
-                        // Blocks: lists of (pe, element index within the PE's bus, width in bits).
-                        // Except for half precision, the LSB long word of the output is 0 (emulator).
-                        let mut outs: Vec<Bus> = if prec == Prec::H {
-                            ins.clone()
-                        } else {
-                            ins.iter().map(|b| [b[0], b[1], 0, 0]).collect()
-                        };
-                        for blk in &blocks {
-                            let vals: Vec<u64> = blk
-                                .iter()
-                                .map(|&(p, k)| unpack(&ins[p], w, k + 1)[k])
-                                .collect();
-                            let conv = float::block_float(f, &vals, keep, extended);
-                            for (&(p, k), v) in blk.iter().zip(conv) {
-                                let mut all = unpack(&outs[p], w, (128 / w) as usize);
-                                all[k] = v;
-                                outs[p] = pack(&all, w);
-                            }
+                        let mut ins = [[0u32; 4]; 4];
+                        for (p, b) in ins.iter_mut().enumerate() {
+                            let pe = mab * 4 + p;
+                            *b = read_alu_input_pe(&pes[pe], mem, fwd_error, pe, src, Some(prec), c)?;
                         }
-                        for p in 0..4 {
-                            chunk[p][c] = outs[p];
+                        for (p, out) in bfn_mab(&ins, prec, keep, extended).into_iter().enumerate() {
+                            chunk[p][c] = out;
                         }
                     }
                     Ok(())
-                })?;
-            return Ok(Output {
-                bus,
-                flags: vec![[0; 4]; self.pes.len()],
-                fwd: Some(FwdKind::Aluf),
-                poison: None,
-            });
-        }
-        for mab in 0..self.mats.len() {
-            for c in 0..4 {
-                let ins: Vec<Bus> = (0..4)
-                    .map(|p| self.read_alu_input(mab * 4 + p, &e.srcs[0], Some(prec), c))
-                    .collect::<Result<_, _>>()?;
-                // Blocks: lists of (pe, element index within the PE's bus, width in bits).
-                // Except for half precision, the LSB long word of the output is 0 (emulator).
-                let mut outs: Vec<Bus> = if prec == Prec::H {
-                    ins.clone()
-                } else {
-                    ins.iter().map(|b| [b[0], b[1], 0, 0]).collect()
-                };
-                for blk in &blocks {
-                    let vals: Vec<u64> = blk
-                        .iter()
-                        .map(|&(p, k)| unpack(&ins[p], w, k + 1)[k])
-                        .collect();
-                    let conv = float::block_float(f, &vals, keep, extended);
-                    for (&(p, k), v) in blk.iter().zip(conv) {
-                        let mut all = unpack(&outs[p], w, (128 / w) as usize);
-                        all[k] = v;
-                        outs[p] = pack(&all, w);
+                })
+                .collect();
+            per_mab.into_iter().collect::<Result<(), _>>()?;
+        } else {
+            for mab in 0..self.mats.len() {
+                for c in 0..4 {
+                    let mut ins = [[0u32; 4]; 4];
+                    for (p, b) in ins.iter_mut().enumerate() {
+                        *b = self.read_alu_input(mab * 4 + p, src, Some(prec), c)?;
                     }
-                }
-                for p in 0..4 {
-                    bus[mab * 4 + p][c] = outs[p];
+                    for (p, out) in bfn_mab(&ins, prec, keep, extended).into_iter().enumerate() {
+                        bus[mab * 4 + p][c] = out;
+                    }
                 }
             }
         }
@@ -2679,9 +2627,265 @@ impl Machine {
     }
 }
 
+/// `bfn` / `bfe` of one MAB's four input buses in one cycle (`compute_bfn`). The blocks are
+/// the d element, the f elements 0 and 1, the g elements, or the h elements 0..3 and 4..7 of
+/// the four PEs. Except for half precision, the LSB long word of the output is 0 (emulator).
+fn bfn_mab(ins: &[Bus; 4], prec: Prec, keep: u32, extended: bool) -> [Bus; 4] {
+    let f = prec_fmt(prec);
+    let w = f.width();
+    let mask = (1u128 << w) - 1;
+    let wide = |b: &Bus| ((b[0] as u128) << 96) | ((b[1] as u128) << 64) | ((b[2] as u128) << 32) | b[3] as u128;
+    let ins = ins.map(|b| wide(&b));
+    let mut outs = if prec == Prec::H { ins } else { ins.map(|v| v & !((1u128 << 64) - 1)) };
+    let (blocks, n) = match prec {
+        Prec::D => (1, 4),
+        Prec::F => (2, 4),
+        Prec::G => (1, 8),
+        _ => (2, 16),
+    };
+    // (PE, element index within the PE's bus) of element j of block bi.
+    let at = |bi: usize, j: usize| match prec {
+        Prec::D => (j, 0),
+        Prec::F => (j, bi),
+        Prec::G => (j / 2, j % 2),
+        _ => (j / 4, bi * 4 + j % 4),
+    };
+    let shift = |k: usize| 128 - w * (k as u32 + 1);
+    for bi in 0..blocks {
+        let mut vals = [0u64; 16];
+        for (j, v) in vals.iter_mut().enumerate().take(n) {
+            let (p, k) = at(bi, j);
+            *v = ((ins[p] >> shift(k)) & mask) as u64;
+        }
+        let mut conv = [0u64; 16];
+        float::block_float_into(f, &vals[..n], keep, extended, &mut conv[..n]);
+        for (j, &v) in conv.iter().enumerate().take(n) {
+            let (p, k) = at(bi, j);
+            outs[p] = (outs[p] & !(mask << shift(k))) | ((v as u128 & mask) << shift(k));
+        }
+    }
+    outs.map(|v| [(v >> 96) as u32, (v >> 64) as u32, (v >> 32) as u32, v as u32])
+}
+
+/// Reads the raw bus of an operand for one PE and cycle: through the tracer (`TracedRead`) or,
+/// from parallel code, without it (`PeRead`).
+trait RawRead {
+    fn raw(&self, pe: usize, op: &Operand, cycle: usize) -> Result<Bus, ExecError>;
+}
+
+struct TracedRead<'a>(&'a Machine);
+
+impl RawRead for TracedRead<'_> {
+    fn raw(&self, pe: usize, op: &Operand, cycle: usize) -> Result<Bus, ExecError> {
+        self.0.read_raw(pe, op, cycle)
+    }
+}
+
+struct PeRead<'a> {
+    pes: &'a [Pe],
+    mem: &'a Mem,
+    fwd_error: &'a [Option<String>; 4],
+}
+
+impl RawRead for PeRead<'_> {
+    fn raw(&self, pe: usize, op: &Operand, cycle: usize) -> Result<Bus, ExecError> {
+        read_raw_pe(&self.pes[pe], self.mem, self.fwd_error, pe, op, cycle)
+    }
+}
+
+/// Reads `n` (at most 8) elements of format `f` from the raw bus of operand `op`, applying the
+/// sign inversion, precision extension and rounding options. Values keep their bit pattern,
+/// because block-float values must not be normalized. With `signed_zero` (the `?mwrite` input),
+/// `e` keeps the sign of a zero: the official emulator writes `-0` as `0x8000...`
+/// (tests/matrix_reference.rs).
+#[inline]
+fn bus_elems(bus: &Bus, op: &Operand, f: Fmt, n: usize, signed_zero: bool) -> Result<[u64; 8], ExecError> {
+    let (neg, ext, rnd) = match op {
+        Operand::Mem { neg, ext, rnd, .. } | Operand::Forward { neg, ext, rnd, .. } => (*neg, *ext, *rnd),
+        _ => (false, false, false),
+    };
+    let raw_fmt = if ext {
+        lower(f).ok_or_else(|| ExecError::Unsupported("extension below half".into()))?
+    } else if rnd {
+        higher(f).ok_or_else(|| ExecError::Unsupported("rounding from above double".into()))?
+    } else {
+        f
+    };
+    let full = ((bus[0] as u128) << 96) | ((bus[1] as u128) << 64) | ((bus[2] as u128) << 32) | bus[3] as u128;
+    let w = raw_fmt.width();
+    let sign = 1u64 << (f.width() - 1);
+    let mut out = [0u64; 8];
+    if raw_fmt == f {
+        let flip = if neg { sign } else { 0 };
+        for (i, o) in out.iter_mut().enumerate().take(n) {
+            *o = ((full >> (128 - w * (i as u32 + 1))) & ((1u128 << w) - 1)) as u64 ^ flip;
+        }
+        return Ok(out);
+    }
+    for (i, o) in out.iter_mut().enumerate().take(n) {
+        let r = ((full >> (128 - w * (i as u32 + 1))) & ((1u128 << w) - 1)) as u64;
+        let v = if raw_fmt == f {
+            r
+        } else if rnd && f == HALF {
+            // The same field-wise rounding as the ALU `r` (no flush, -0 and the mantissa of
+            // infinity kept; tests/matrix_reference/mwrite_hr).
+            float::round_single_to_half(r)
+        } else {
+            match float::decode(raw_fmt, r) {
+                float::Val::Zero { neg: true } if ext && signed_zero => sign,
+                d => float::encode(f, d),
+            }
+        };
+        *o = if neg { v ^ sign } else { v };
+    }
+    Ok(out)
+}
+
+/// Formats and shape of a matrix-vector product (`compute_mat`).
+struct MatCfg {
+    prec: Prec,
+    side: usize,
+    fma: bool,
+    half: Option<char>,
+    bf: float::BfFmt,
+    fx: Fmt,
+    fy: Fmt,
+    fout: Fmt,
+    /// x and y elements per PE.
+    nx: usize,
+    ny: usize,
+    rows: usize,
+}
+
+/// The matrix-vector product of one MAB in every cycle: writes the PEs' buses and flags and
+/// returns the invalid block-float message of each cycle (vector input first, then the first
+/// invalid active matrix row).
+fn mat_mab<R: RawRead>(
+    r: &R,
+    face: &[MatFace; 2],
+    cfg: &MatCfg,
+    e: &Expr,
+    mab: usize,
+    bus: &mut [[Bus; 4]],
+    flags: &mut [[u8; 4]],
+) -> Result<[Option<String>; 4], ExecError> {
+    let rows = cfg.rows;
+    let active = |i: usize| match cfg.half {
+        Some('u') => i < 2,
+        Some('d') => i >= 2,
+        _ => true,
+    };
+    // Matrix rows: fmfma uses columns 0, 2, 4, 6.
+    let row_len = if cfg.prec == Prec::F { 4 } else { rows };
+    let mut m = [[0u64; 16]; 16];
+    for (i, row) in m.iter_mut().enumerate().take(rows) {
+        for (j, v) in row.iter_mut().enumerate().take(row_len) {
+            let col = if cfg.prec == Prec::F { 2 * j } else { j };
+            *v = mat_get_face(face, cfg.side, cfg.prec, i, col);
+        }
+    }
+    // The matrix is the same in every cycle.
+    let mut dec = [float::BfVec::EMPTY; 16];
+    for i in (0..rows).filter(|&i| active(i)) {
+        dec[i] = float::BfVec::new(cfg.bf, &m[i][..row_len]);
+    }
+    let row_bad = (0..rows)
+        .filter(|&i| active(i) && !dec[i].is_block())
+        .find_map(|i| check_bf(cfg.fx, &m[i][..row_len], "a matrix row").err());
+    let x_len = 4 * cfg.nx;
+    let per_pe = rows / 4;
+    let mut msgs: [Option<String>; 4] = Default::default();
+    for c in 0..4 {
+        let mut x = [0u64; 16];
+        let mut yv = [Val::Zero { neg: false }; 16];
+        for p in 0..4 {
+            let pe = mab * 4 + p;
+            let xs = bus_elems(&r.raw(pe, &e.srcs[1], c)?, &e.srcs[1], cfg.fx, cfg.nx, false)?;
+            x[p * cfg.nx..(p + 1) * cfg.nx].copy_from_slice(&xs[..cfg.nx]);
+            if cfg.fma {
+                let ys = bus_elems(&r.raw(pe, &e.srcs[2], c)?, &e.srcs[2], cfg.fy, cfg.ny, false)?;
+                for k in 0..cfg.ny {
+                    yv[p * cfg.ny + k] = float::decode(cfg.fy, ys[k]);
+                }
+            }
+        }
+        let xd = float::BfVec::new(cfg.bf, &x[..x_len]);
+        let x_bad = if xd.is_block() { None } else { check_bf(cfg.fx, &x[..x_len], "the vector input").err() };
+        if let Some(ExecError::Runtime(msg)) = x_bad.or_else(|| row_bad.clone()) {
+            msgs[c] = Some(msg);
+        }
+        let mut out = [0u64; 16];
+        for (i, o) in out.iter_mut().enumerate().take(rows) {
+            let dot = if active(i) {
+                float::bf_dot_dec(cfg.bf, &dec[i], &xd)
+            } else {
+                (Val::Zero { neg: false }, None)
+            };
+            *o = float::mat_fma(cfg.fout, dot, yv[i]);
+        }
+        for p in 0..4 {
+            let o = &out[p * per_pe..(p + 1) * per_pe];
+            bus[p][c] = pack(o, cfg.fout.width());
+            flags[p][c] = mau_flags(o, cfg.fout);
+        }
+    }
+    Ok(msgs)
+}
+
+/// Destination and shape of a `?mwrite` (`compute_mwrite`).
+struct MwriteCfg {
+    side: usize,
+    f: Fmt,
+    shape: (usize, usize),
+    two_rows: bool,
+    per_pe: usize,
+    addr: usize,
+}
+
+/// The matrix register rows one MAB's `?mwrite` writes, in cycle order.
+fn mwrite_mab<R: RawRead>(r: &R, src: &Operand, cfg: &MwriteCfg, mab: usize) -> Result<MabWrites, ExecError> {
+    let (rows, step) = cfg.shape;
+    let mut out = MabWrites::default();
+    for c in 0..4 {
+        let mut elems = [0u64; 32];
+        for p in 0..4 {
+            let v = bus_elems(&r.raw(mab * 4 + p, src, c)?, src, cfg.f, cfg.per_pe, true)?;
+            elems[p * cfg.per_pe..(p + 1) * cfg.per_pe].copy_from_slice(&v[..cfg.per_pe]);
+        }
+        for k in 0..if cfg.two_rows { 2 } else { 1 } {
+            // The row of a two-row write is rounded down to even (the official emulator ignores
+            // bit 0; the assembler accepts an odd row).
+            let (row, words) = if cfg.two_rows {
+                // row a: halves 0..3 of each PE; row a+1: halves 4..7.
+                let mut re = [0u64; 16];
+                for (j, v) in re.iter_mut().enumerate() {
+                    *v = elems[(j / 4) * 8 + k * 4 + j % 4];
+                }
+                (((cfg.addr & !1) + 2 * c) % rows + k, pack_row(&re, cfg.f.width()))
+            } else {
+                ((cfg.addr + c) % rows, pack_row(&elems[..4 * cfg.per_pe], cfg.f.width()))
+            };
+            out.rows[out.n as usize] = MatWrite {
+                cycle: c as u8,
+                side: cfg.side as u8,
+                phys_row: (row * step) as u8,
+                words,
+            };
+            out.n += 1;
+        }
+    }
+    Ok(out)
+}
+
 /// Packs the elements of one logical matrix row into the 8 words of a physical row.
 fn pack_row(elems: &[u64], width: u32) -> [u32; 8] {
     let mut out = [0u32; 8];
+    if width == 16 {
+        for (j, v) in elems.iter().enumerate().take(16) {
+            out[j / 2] |= (*v as u32 & 0xffff) << (16 - 16 * (j % 2));
+        }
+        return out;
+    }
     let per_word = (32 / width.min(32)) as usize;
     if width == 64 {
         for (j, v) in elems.iter().enumerate().take(4) {
@@ -2719,6 +2923,7 @@ fn fwd_name(k: FwdKind) -> &'static str {
 
 // ---- parallel PE-local execution --------------------------------------------------------
 
+#[inline]
 fn word_addrs_pe(p: &Pe, pe: usize, mem: MemKind, wl: u8, addr: &Addr, cycle: usize) -> usize {
     let bar = match mem {
         MemKind::Lm0 => p.bar0,
@@ -2741,6 +2946,7 @@ fn word_addrs_pe(p: &Pe, pe: usize, mem: MemKind, wl: u8, addr: &Addr, cycle: us
     (bar + t + addr.cycles[cycle] as usize + maadj) & !(wl - 1)
 }
 
+#[inline]
 fn read_raw_pe<M: MemRead>(
     p: &Pe,
     memory: &M,
@@ -2785,6 +2991,7 @@ fn read_raw_pe<M: MemRead>(
     })
 }
 
+#[inline]
 fn read_alu_input_pe<M: MemRead>(
     p: &Pe,
     memory: &M,
@@ -3252,11 +3459,17 @@ fn mread_bus(face: &[MatFace; 2], side: usize, prec: Prec, addr: usize, p: usize
             1
         }
         Prec::H => {
-            let c0 = (addr + 2 * c) % rows;
-            for (k, v) in vals.iter_mut().enumerate() {
-                *v = mat_get_face(face, side, prec, 4 * p + k % 4, (c0 + k / 4) % rows);
-            }
-            8
+            // Columns c0 and c0 + 1 of rows 4p..4p+3, two halves per word.
+            let (c0, c1) = ((addr + 2 * c) % rows, (addr + 2 * c + 1) % rows);
+            let f = &face[side];
+            let h = |row: usize, col: usize| (f[row][col / 2] >> (16 - 16 * (col % 2))) & 0xffff;
+            let r = 4 * p;
+            return [
+                h(r, c0) << 16 | h(r + 1, c0),
+                h(r + 2, c0) << 16 | h(r + 3, c0),
+                h(r, c1) << 16 | h(r + 1, c1),
+                h(r + 2, c1) << 16 | h(r + 3, c1),
+            ];
         }
         _ => {
             let col = (addr + c) % rows;

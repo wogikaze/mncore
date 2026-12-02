@@ -62,14 +62,28 @@ impl Sim {
     }
 
     pub fn run(&mut self, lines: &[(usize, Line)]) -> Result<(), RunError> {
+        let mut result = Ok(());
         for (lineno, line) in lines {
             let word = self.words;
-            self.exec(line).map_err(|e| RunError { line: *lineno, word, msg: e.message() })?;
+            if let Err(e) = self.exec_deferred(line) {
+                result = Err(RunError { line: *lineno, word, msg: e.message() });
+                break;
+            }
         }
-        Ok(())
+        self.m.sync();
+        result
     }
 
+    /// Executes one line. The machine state is complete afterwards (see `Machine::sync`).
     pub fn exec(&mut self, line: &Line) -> Result<(), ExecError> {
+        let result = self.exec_deferred(line);
+        self.m.sync();
+        result
+    }
+
+    /// Executes one line, leaving implicit forwarding-register updates deferred: call
+    /// `self.m.sync()` before reading `$mreadf` or `$lbf` of the PEs directly.
+    pub fn exec_deferred(&mut self, line: &Line) -> Result<(), ExecError> {
         self.words += line.words() as u64;
         match line {
             Line::Pe(exprs) => {
@@ -81,8 +95,14 @@ impl Sim {
             Line::MaskDirective { wl, targets, entry } => {
                 self.m.mask_state = MaskState { wl: *wl, targets: *targets, entry: *entry };
             }
-            Line::DebugSet { loc, count, payload } => self.debug_set(loc, *count, payload)?,
-            Line::DebugGet { loc, count, .. } => self.debug_get(loc, *count)?,
+            Line::DebugSet { loc, count, payload } => {
+                self.m.sync();
+                self.debug_set(loc, *count, payload)?
+            }
+            Line::DebugGet { loc, count, .. } => {
+                self.m.sync();
+                self.debug_get(loc, *count)?
+            }
             Line::DramSet { group, addr, payload } => {
                 // The DRAM of a group without L2Bs does not exist.
                 if self.topology().group_absent(*group as usize) {
@@ -304,3 +324,4 @@ impl Sim {
 fn off_range(name: &str, group: usize, a: u64, cap: u64) -> ExecError {
     ExecError::Range(format!("{name} n{group} long word address {a} is outside the capacity of {cap} long words"))
 }
+

@@ -6,6 +6,7 @@
 //! it is a source and is skipped when it is a destination, and an L1BM/L2BM address beyond the
 //! reduced capacity is `ExecError::Range`. Addresses first wrap at the chip's size.
 
+use rayon::prelude::*;
 use crate::blockop::{L1Op, L2Op, Rrn, RrnOp};
 use crate::float::{self, HALF};
 use crate::machine::{Bus, ExecError, PES};
@@ -107,13 +108,29 @@ impl Blocks {
 /// Pending writes of a step to L1BM, L2BM and the turnaround register.
 #[derive(Default)]
 pub struct BlockWrites {
-    /// (L1B, long word address, value, cycle, expression index).
-    pub l1bm: Vec<(usize, usize, u64, u8, u16)>,
+    /// Per L1B (dense index, grown on demand): (L1B, long word address, value, cycle,
+    /// expression index), in the order the writes were made.
+    pub l1bm: Vec<Vec<(usize, usize, u64, u8, u16)>>,
     /// Expression index for the next L1BM writes.
     pub expr: u16,
     pub l2bm: Vec<(usize, usize, u64)>,
     /// New turnaround contents per L1B, when a PE-to-L1BM transfer happened.
     pub lbi: Option<Vec<[[u64; 128]; 4]>>,
+}
+
+impl BlockWrites {
+    /// Records a write to L1BM long word `a` of L1B `b`.
+    pub fn push_l1(&mut self, w: (usize, usize, u64, u8, u16)) {
+        if self.l1bm.len() <= w.0 {
+            self.l1bm.resize_with(w.0 + 1, Vec::new);
+        }
+        self.l1bm[w.0].push(w);
+    }
+
+    /// Every L1BM write, L1B by L1B.
+    pub fn l1bm_writes(&self) -> impl Iterator<Item = &(usize, usize, u64, u8, u16)> {
+        self.l1bm.iter().flatten()
+    }
 }
 
 /// The L1BM operand of an L1BM expression: access length (2 or 4 words) and address (None
@@ -148,6 +165,20 @@ impl Blocks {
         }
     }
 
+    /// What `l1bmp $lb0` (one long word, `wl` 2) gives each PE of every L1B (dense index), per
+    /// cycle: long word `c` in cycle `c`.
+    pub(crate) fn lb0_pbcast(&self) -> Result<Vec<[Bus; 4]>, ExecError> {
+        (0..self.l1bm.len())
+            .map(|l1b| {
+                let mut v = [[0; 4]; 4];
+                for (c, b) in v.iter_mut().enumerate() {
+                    *b = bus_of(self.l1_read(l1b, Some(0), c, c)?, 0);
+                }
+                Ok(v)
+            })
+            .collect()
+    }
+
     /// Values an L1BM-to-PE transfer delivers to every PE in every cycle, and the L1BM long
     /// word address each PE's MSB long word came from (None for the turnaround register).
     ///
@@ -159,7 +190,12 @@ impl Blocks {
         let nmab = self.topo.mab;
         let mut out = vec![[[0u32; 4]; 4]; self.topo.pes()];
         let mut from = vec![[None; 4]; self.topo.pes()];
-        for l1b in 0..self.l1bm.len() {
+        let per_l1b = nmab * 4;
+        let per_block: Vec<Result<(), ExecError>> = out
+            .par_chunks_mut(per_l1b)
+            .zip(from.par_chunks_mut(per_l1b))
+            .enumerate()
+            .map(|(l1b, (out, from))| -> Result<(), ExecError> {
             for c in 0..4 {
                 // For the turnaround register the address is relative to this cycle's block.
                 let base = |step: usize| if addr.is_some() { c * step } else { 0 };
@@ -211,13 +247,16 @@ impl Blocks {
                             Some(o) => self.l1_read(l1b, addr, o, c)?,
                             None => 0,
                         };
-                        let idx = (l1b * nmab + mab) * 4 + pe;
+                        let idx = mab * 4 + pe;
                         out[idx][c] = bus_of(m, l);
                         from[idx][c] = addr.map(|a| ((a as usize + om) % L1BM_LONGS) as u32);
                     }
                 }
             }
-        }
+            Ok(())
+            })
+            .collect();
+        per_block.into_iter().collect::<Result<(), _>>()?;
         Ok((out, from))
     }
 
@@ -229,9 +268,14 @@ impl Blocks {
         let (wl, addr) = l1_operand(dst).ok_or_else(|| ExecError::Unsupported(format!("L1BM destination {dst:?}")))?;
         let two = wl == 4;
         let nmab = self.topo.mab;
-        // Positions not written keep their old values (measured with the emulator).
-        let mut lbi = self.lbi.clone();
-        for l1b in 0..self.l1bm.len() {
+        let expr = w.expr;
+        // Per L1B: the new turnaround register and the L1BM writes.
+        let per_block = |l1b: usize| -> Result<([[u64; 128]; 4], Vec<(usize, usize, u64, u8, u16)>), ExecError> {
+            // Positions not written keep their old values (measured with the emulator).
+            let mut lbi = self.lbi[l1b];
+            let mut writes = Vec::new();
+            let mut items: Vec<(usize, u64)> = Vec::with_capacity(128);
+            let mut turn: Vec<(usize, u64)> = Vec::with_capacity(128);
             let src_of = |mab: usize, pe: usize, c: usize| -> Bus {
                 if self.topo.mab_absent(mab) {
                     [0; 4]
@@ -241,8 +285,8 @@ impl Blocks {
             };
             for c in 0..4 {
                 // (offset within this cycle's block, value); also the turnaround layout.
-                let mut items: Vec<(usize, u64)> = Vec::new();
-                let mut turn: Vec<(usize, u64)> = Vec::new();
+                items.clear();
+                turn.clear();
                 match op {
                     L1Op::Mwrite { mab } => {
                         for pe in 0..4 {
@@ -355,7 +399,7 @@ impl Blocks {
                     other => return Err(ExecError::Unsupported(format!("{other:?} is not a PE-to-L1BM transfer"))),
                 }
                 for &(o, v) in &turn {
-                    lbi[l1b][c][o % 128] = v;
+                    lbi[c][o % 128] = v;
                 }
                 if let Some(a) = addr {
                     let step = match op {
@@ -367,9 +411,27 @@ impl Blocks {
                         L1Op::M4write { .. } | L1Op::Reduce4 { .. } => if two { 32 } else { 16 },
                         _ => if two { 8 } else { 4 },
                     };
-                    for (o, v) in items {
-                        w.l1bm.push((l1b, self.l1_addr(l1b, a as usize + c * step + o)?, v, c as u8, w.expr));
+                    for &(o, v) in &items {
+                        writes.push((l1b, self.l1_addr(l1b, a as usize + c * step + o)?, v, c as u8, expr));
                     }
+                }
+            }
+            Ok((lbi, writes))
+        };
+        let blocks: Vec<_> = (0..self.l1bm.len()).into_par_iter().map(per_block).collect();
+        let mut lbi = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            let (turn, writes) = block?;
+            lbi.push(turn);
+            if !writes.is_empty() {
+                if w.l1bm.len() < lbi.len() {
+                    w.l1bm.resize_with(lbi.len(), Vec::new);
+                }
+                let bucket = &mut w.l1bm[lbi.len() - 1];
+                if bucket.is_empty() {
+                    *bucket = writes;
+                } else {
+                    bucket.extend(writes);
                 }
             }
         }
@@ -411,7 +473,7 @@ impl Blocks {
                         for b in (0..8).filter(|&b| set.contains(b) && present(b)) {
                             for k in 0..16 {
                                 let v = read_l2(a0 + c * 16 + k)?;
-                                w.l1bm.push((l1(b), self.l1_addr(l1(b), a1 + c * 16 + k)?, v, c as u8, w.expr));
+                                w.push_l1((l1(b), self.l1_addr(l1(b), a1 + c * 16 + k)?, v, c as u8, w.expr));
                             }
                         }
                     }
@@ -419,7 +481,7 @@ impl Blocks {
                         for b in (0..8).filter(|&b| set.contains(b) && present(b)) {
                             for k in 0..16 {
                                 let v = read_l2(a0 + c * 64 + 16 * (b / 2) + k)?;
-                                w.l1bm.push((l1(b), self.l1_addr(l1(b), a1 + c * 16 + k)?, v, c as u8, w.expr));
+                                w.push_l1((l1(b), self.l1_addr(l1(b), a1 + c * 16 + k)?, v, c as u8, w.expr));
                             }
                         }
                     }
@@ -427,7 +489,7 @@ impl Blocks {
                         for b in (0..8).filter(|&b| set.contains(b) && present(b)) {
                             for k in 0..8 {
                                 let v = read_l2(a0 + c * 64 + 8 * b + k)?;
-                                w.l1bm.push((l1(b), self.l1_addr(l1(b), a1 + c * 8 + k)?, v, c as u8, w.expr));
+                                w.push_l1((l1(b), self.l1_addr(l1(b), a1 + c * 8 + k)?, v, c as u8, w.expr));
                             }
                         }
                     }
@@ -469,7 +531,7 @@ impl Blocks {
                             for d in (0..8).filter(|&d| d != s && d as u8 & set.immode == s as u8 & set.immode && present(d)) {
                                 for k in 0..16 {
                                     let v = read_l1(s, a0 + c * 16 + k)?;
-                                    w.l1bm.push((l1(d), self.l1_addr(l1(d), a1 + c * 16 + k)?, v, c as u8, w.expr));
+                                    w.push_l1((l1(d), self.l1_addr(l1(d), a1 + c * 16 + k)?, v, c as u8, w.expr));
                                 }
                             }
                         }
@@ -554,9 +616,11 @@ impl Blocks {
     }
 
     pub fn apply(&mut self, w: BlockWrites) {
-        for (b, a, v, _, _) in w.l1bm {
-            self.l1bm[b][a] = v;
-        }
+        self.l1bm.par_iter_mut().zip(w.l1bm.par_iter()).for_each(|(mem, writes)| {
+            for &(_, a, v, _, _) in writes {
+                mem[a] = v;
+            }
+        });
         for (b, a, v) in w.l2bm {
             self.l2bm[b][a] = v;
         }
