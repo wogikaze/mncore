@@ -491,10 +491,15 @@ fn emit_vector(b: &mut Builder) {
                     slot += 1;
 
                     // mauf: a vector MAU pass-through writes it.
+                    let pass_op = if prec == "h" {
+                        "hvpassar".to_string()
+                    } else {
+                        format!("{}vpassa", pchar(prec))
+                    };
                     let mau_src = mem_tok(0, 4, src_addr(0, slot));
                     let mau_text = format!(
                         "{} {mau_src} $nowrite",
-                        if prec == "h" { "hvpassar" } else { &format!("{}vpassa", pchar(prec)) }
+                        pass_op
                     );
                     b.emit(&format!("{opcode}/mauf-producer"), &mau_text);
                     b.emit(
@@ -523,7 +528,7 @@ fn emit_vector(b: &mut Builder) {
                     let t_src = mem_tok(0, 4, src_addr(0, slot));
                     let t_text = format!(
                         "{} {t_src} $t",
-                        if prec == "h" { "hvpassar" } else { &format!("{}vpassa", pchar(prec)) }
+                        pass_op
                     );
                     b.emit(&format!("{opcode}/t-producer"), &t_text);
                     b.emit(&format!("{opcode}/t"), &consumer("$t".into(), slot));
