@@ -22,6 +22,68 @@ pub struct Sim {
     pub dump: HashMap<DumpKey, u64>,
     /// PDM and DRAM.
     pub off: crate::mv::OffChip,
+    /// The DT done flags of the MV instructions and whether a `wait` stopped the program.
+    pub dt: DtDone,
+}
+
+/// The DT done flags: per tag, the completed MV instructions no `wait` has consumed yet. MV
+/// instructions complete in program order as they are issued, so the flags only depend on the
+/// program text; the GPU backend lowers `wait` with the same rules.
+#[derive(Clone)]
+pub struct DtDone {
+    done: [u8; 256],
+    /// Set by a `wait` with no completed MV instruction of its tag: the instruction stream
+    /// stops there for good, so no later PE or MV instruction executes. Debug statements still
+    /// run (`pe-wait-no-mv`, `pe-wait-tags`).
+    pub halted: bool,
+}
+
+impl Default for DtDone {
+    fn default() -> Self {
+        DtDone { done: [0; 256], halted: false }
+    }
+}
+
+impl DtDone {
+    /// Records the completion of an MV instruction (nothing for an untagged one).
+    pub fn complete(&mut self, tag: Option<u8>) {
+        if let Some(t) = tag {
+            self.done[t as usize] = self.done[t as usize].saturating_add(1);
+        }
+    }
+
+    /// `wait <tag>` (SDM 3.6.13), before the word it is issued with. As in the official
+    /// emulator, it consumes the one completed MV instruction of its tag (tags are separate),
+    /// stops the program when there is none, and is an error with two or more. After the
+    /// program stopped, no wait is looked at (measured against the official emulator,
+    /// `pe-wait-no-mv`, `pe-wait-double-done`, `pe-wait-tags`).
+    pub fn wait(&mut self, tag: u8) -> Result<(), String> {
+        if self.halted {
+            return Ok(());
+        }
+        match self.done[tag as usize] {
+            0 => self.halted = true,
+            1 => self.done[tag as usize] = 0,
+            _ => return Err("PE waits for double asserted DT done flag".into()),
+        }
+        Ok(())
+    }
+
+    /// Applies the `wait` of a PE word or nop line, if any; then whether the line executes.
+    pub fn line(&mut self, line: &Line) -> Result<bool, String> {
+        let wait = match line {
+            Line::Pe(exprs) => exprs.iter().find_map(|e| match e.op {
+                crate::vsm::Op::Wait(t) => Some(t),
+                _ => None,
+            }),
+            Line::Nop { wait, .. } => *wait,
+            _ => None,
+        };
+        if let Some(t) = wait {
+            self.wait(t)?;
+        }
+        Ok(!self.halted)
+    }
 }
 
 #[derive(Debug)]
@@ -55,7 +117,13 @@ impl Sim {
 
     /// A chip with the units and capacities of `topo` (see `topology`).
     pub fn with_topology(topo: Topology) -> Sim {
-        Sim { m: Machine::with_topology(topo), words: 0, dump: HashMap::new(), off: Default::default() }
+        Sim {
+            m: Machine::with_topology(topo),
+            words: 0,
+            dump: HashMap::new(),
+            off: Default::default(),
+            dt: DtDone::default(),
+        }
     }
 
     pub fn topology(&self) -> &Topology {
@@ -86,11 +154,17 @@ impl Sim {
     /// `self.m.sync()` before reading `$mreadf` or `$lbf` of the PEs directly.
     pub fn exec_deferred(&mut self, line: &Line) -> Result<(), ExecError> {
         self.words += line.words() as u64;
+        if let Line::Pe(exprs) = line {
+            crate::issue::check(exprs).map_err(ExecError::Assembly)?;
+        }
+        // After a `wait` stopped the program, only debug statements and directives run.
+        if matches!(line, Line::Pe(_) | Line::Nop { .. } | Line::Mv(_))
+            && !self.dt.line(line).map_err(ExecError::Runtime)?
+        {
+            return Ok(());
+        }
         match line {
-            Line::Pe(exprs) => {
-                crate::issue::check(exprs).map_err(ExecError::Assembly)?;
-                self.m.step(exprs)?
-            }
+            Line::Pe(exprs) => self.m.step(exprs)?,
             // A nop word ends a run of consecutive `l2bmdars` words (`Blocks::l2_dar`).
             Line::Nop { .. } => self.m.blocks.dars_run = None,
             Line::MaskDirective { wl, targets, entry } => {
@@ -122,7 +196,10 @@ impl Sim {
                 // The assembler accepts `/n0`; the emulator stops when it runs the instruction.
                 return Err(ExecError::Runtime(format!("`{}`: nw should be larger than 0", mv.text)));
             }
-            Line::Mv(mv) => self.off.exec(&mut self.m.blocks, mv)?,
+            Line::Mv(mv) => {
+                self.off.exec(&mut self.m.blocks, mv)?;
+                self.dt.complete(mv.tag);
+            }
         }
         Ok(())
     }

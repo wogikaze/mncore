@@ -1,0 +1,11 @@
+# After a wait stopped the program, no later wait is looked at: tag i02 has two completed
+# MV instructions, yet its wait neither resumes the program nor raises an error.
+d set $lr0 4 0000000100000002000000030000000400000005000000060000000700000008
+mvp/n64i02 $lc64 $d64
+mvp/n64i02 $lc64 $d64
+nop; wait i01
+lpassa $lr0 $ls0
+nop; wait i02
+lpassa $lr2 $ls2
+nop/2
+d get $ls0n0c0b0m0p0 4

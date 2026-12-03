@@ -75,3 +75,5 @@ simulator/core/experiments/sdm-audit/run.sh
 | ファイル | 内容 |
 |---|---|
 | `alu-msr-fixed-operand` | `msl`/`msr` に `$msb1`・`$subpeid`・`$l1bid`（どれも1つの 64 bit 値） |
+| `pe-wait-tags` | `wait` がタグごとに数えること、止まった後もデバッグ文は動くこと |
+| `pe-wait-after-halt` | 止まった後の `wait` は、完了済みの MV が2本あっても再開もエラーもしない |

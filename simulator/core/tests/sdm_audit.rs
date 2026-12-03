@@ -54,8 +54,13 @@ fn sim_error(src: &str) -> Option<String> {
 /// Reproducers the official tools reject (no dump is recorded): the simulator must stop too.
 #[test]
 fn audit_reproducers_rejected_like_emulator() {
-    for (name, stage) in [("dbg-dset-short-payload", "parse"), ("dbg-dset-out-of-range", "run")] {
+    for (name, stage) in [
+        ("dbg-dset-short-payload", "parse"),
+        ("dbg-dset-out-of-range", "run"),
+        ("pe-wait-double-done", "run: line 5: runtime error: PE waits for double asserted DT done flag"),
+    ] {
         let src = std::fs::read_to_string(repro_dir().join(format!("{name}.vsm"))).unwrap();
+        assert!(!repro_dir().join(format!("{name}.dmp")).exists(), "{name}: has a dump");
         let err = sim_error(&src).unwrap_or_else(|| panic!("{name}: the simulator accepted it"));
         assert!(err.starts_with(stage), "{name}: expected a {stage} error, got {err}");
     }
@@ -150,6 +155,9 @@ const FIXED: &[&str] = &[
     "mau-mwrite-r-no-normalize",
     "mv-indirect-nd0",
     "mv-indirect-no-nd",
+    "pe-wait-after-halt",
+    "pe-wait-no-mv",
+    "pe-wait-tags",
 ];
 
 #[test]

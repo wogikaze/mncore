@@ -1,0 +1,22 @@
+# wait consumes one completed MV instruction of its tag; tags are separate values.
+# A wait without one stops PE and MV instructions for good; debug statements still run.
+d set $lr0 4 0000000100000002000000030000000400000005000000060000000700000008
+d set $lc0n0c0 1 5555555566666666
+mvp/n64i01 $lc0 $d0
+mvp/n64i02 $lc64 $d64
+mvp/n64i03 $lc64 $d128
+nop; wait i01
+lpassa $lr0 $ls0
+nop/2
+mvp/n64 $d0@0 $lc512@0.0
+lpassa $lr2 $ls2; wait i03
+nop/2
+nop; wait i01
+lpassa $lr4 $ls4
+mvp/n64 $d0@0 $lc1024@0.0
+nop/2
+d set $lc128n0c0 1 AAAAAAAABBBBBBBB
+d get $ls0n0c0b0m0p0 4
+d get $lc128n0c0 1
+d get $lc512n0c0 1
+d get $lc1024n0c0 1

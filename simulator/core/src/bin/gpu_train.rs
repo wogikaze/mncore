@@ -40,7 +40,22 @@ fn fwd_written_by(expr: &mncore_sim::vsm::Expr) -> Option<usize> {
 fn run_program(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, program: &[(usize, Line)]) {
     let mut mask = MaskState::default();
     let mut fwd_enabled = [false; 4];
+    let mut dt = mncore_sim::run::DtDone::default();
     for (lineno, line) in program {
+        if let Line::Pe(exprs) = line {
+            if let Err(error) = mncore_sim::issue::check(exprs) {
+                panic!("line {lineno}: {error}");
+            }
+            if let Err(error) = mncore_sim::gpu::check_wait(exprs) {
+                panic!("line {lineno}: {error}");
+            }
+        }
+        // After a `wait` that stopped the program, no PE or MV instruction executes.
+        if matches!(line, Line::Pe(_) | Line::Nop { .. } | Line::Mv(_))
+            && !dt.line(line).unwrap_or_else(|e| panic!("line {lineno}: {e}"))
+        {
+            continue;
+        }
         match line {
             Line::Nop { .. } => {}
             Line::MaskDirective { wl, targets, entry } => {
@@ -53,18 +68,9 @@ fn run_program(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, program: &[(usize, 
             Line::Mv(mv) => {
                 let desc = mv_line_from_mv(mv).expect("MV descriptor");
                 gpu.run_mv_line(state, &desc).expect("mv");
+                dt.complete(mv.tag);
             }
             Line::Pe(exprs) => {
-                if let Err(error) = mncore_sim::issue::check(exprs) {
-                    panic!("line {lineno}: {error}");
-                }
-                let wait = exprs.iter().any(|e| matches!(e.op, Op::Wait(_)));
-                if wait && exprs.len() < 2 {
-                    panic!("line {lineno}: wait without another PE expression");
-                }
-                if exprs.iter().any(|e| matches!(e.op, Op::Wait(0))) {
-                    panic!("line {lineno}: wait tag 0 is invalid");
-                }
                 let update_forward = !exprs.iter().any(|e| matches!(e.op, Op::Noforward));
                 let has_mread = exprs.iter().any(|e| matches!(e.op, Op::MatRead { .. }));
                 for expr in exprs {

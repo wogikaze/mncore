@@ -23,11 +23,12 @@ use mncore_sim::gpu::{
     alu_line_from_expr, bfn_line_from_expr_state, l1_read_line_from_expr,
     l1_write_line_from_expr, l2_line_from_expr, l2_reduce_line_from_expr, turnaround_zero_line, DarsRun,
     mat_mau_line_from_expr, mat_read_line_from_expr, mat_write_line_from_expr,
-    interleave_l1bm_writes, order_word, mau_line_from_expr, mv_line_from_mv, Gpu, GpuOp, MAT_WORDS,
+    interleave_l1bm_writes, order_word, mau_line_from_expr, mv_line_from_mv, check_wait, Gpu, GpuOp,
+    MAT_WORDS,
 };
 use mncore_sim::machine::{MaskState, GRF_WORDS, LM_WORDS, PES};
 use mncore_sim::mv::{GROUPS, PDM_LONGS};
-use mncore_sim::run::Sim;
+use mncore_sim::run::{DtDone, Sim};
 use mncore_sim::vsm::{self, Line, Op};
 
 /// Device DRAM capacity used by every section (long words per group). Chosen so
@@ -680,13 +681,26 @@ fn section_control() -> Section {
     s.raw("l1bmm@0 $lm48v $lb64".into());
     s.raw("noforward; l1bmm@1 $lm56v $lb64".into());
     s.raw("l1bmm $lbi $lr40v".into());
-    // wait must accompany another expression and is already satisfied because
-    // every MV/PE kernel runs to completion in stream order.
+    // A wait consumes the one completed MV instruction of its tag (`run::DtDone`).
+    s.raw("mvp/n64i01 $lc0 $d0".into());
+    s.raw("mvp/n64i02 $lc64 $d64".into());
+    s.raw("mvp/n64i03 $lc128 $d128".into());
     s.raw("fpassa $lm64v $ln64v; wait i01".into());
     s.raw("l1bmm $lb128 $lm72v; wait i02".into());
     s.raw("nop; wait i03".into());
+    s.raw("mvp/n64i01 $lc192 $d192".into());
     // A single noforward step that would update two forwarding paths at once.
-    s.raw("noforward; fpassa $lm88v $lr88v; l1bmm@2 $ln96v $lb128".into());
+    s.raw("noforward; fpassa $lm88v $lr88v; l1bmm@2 $ln96v $lb128; wait i01".into());
+    // A wait with no completed MV instruction of its tag stops the program: neither the PE
+    // word it is issued with nor any later PE or MV instruction runs, and later waits are not
+    // looked at (`pe-wait-no-mv`, `pe-wait-after-halt`).
+    s.raw("mvp/n64i04 $lc256 $d256".into());
+    s.raw("mvp/n64i04 $lc320 $d320".into());
+    s.raw("fpassa $lm104v $ln104v; wait i01".into());
+    s.raw("fpassa $lm112v $ln112v".into());
+    s.raw("mvp/n64 $d0@0 $lc384@0.0".into());
+    s.raw("nop; wait i04".into());
+    s.raw("fpassa $lm120v $ln120v".into());
     s
 }
 
@@ -697,7 +711,18 @@ fn section_control() -> Section {
 fn run_gpu(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, lines: &[(usize, Line)]) -> Result<(), String> {
     let mut mask = MaskState::default();
     let mut dars_run = DarsRun::default();
+    let mut dt = DtDone::default();
     for (lineno, line) in lines {
+        if let Line::Pe(exprs) = line {
+            mncore_sim::issue::check(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
+            check_wait(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
+        }
+        // After a `wait` stopped the program, no PE or MV instruction executes.
+        if matches!(line, Line::Pe(_) | Line::Nop { .. } | Line::Mv(_))
+            && !dt.line(line).map_err(|e| format!("line {lineno}: {e}"))?
+        {
+            continue;
+        }
         match line {
             Line::Nop { .. } => dars_run.end(),
             Line::MaskDirective { wl, targets, entry } => {
@@ -711,19 +736,10 @@ fn run_gpu(gpu: &Gpu, state: &mncore_sim::gpu::GpuState, lines: &[(usize, Line)]
                 let desc = mv_line_from_mv(mv)
                     .ok_or_else(|| format!("line {lineno}: no MV descriptor for {}", mv.text))?;
                 gpu.run_mv_line(state, &desc)?;
+                dt.complete(mv.tag);
             }
             Line::Pe(exprs) => {
-                mncore_sim::issue::check(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
                 dars_run.step(exprs);
-                let wait = exprs.iter().any(|e| matches!(e.op, Op::Wait(_)));
-                if wait {
-                    if exprs.len() < 2 {
-                        return Err(format!("line {lineno}: wait without another expression"));
-                    }
-                    if exprs.iter().any(|e| matches!(e.op, Op::Wait(0))) {
-                        return Err(format!("line {lineno}: wait tag 0"));
-                    }
-                }
                 let update_forward = !exprs.iter().any(|e| matches!(e.op, Op::Noforward));
                 let has_mread = exprs.iter().any(|e| matches!(e.op, Op::MatRead { .. }));
                 let mut ops = Vec::new();

@@ -509,8 +509,11 @@ MAU・L1BM→PE 転送・行列読み出しの出力先としても受け付け�
 その読み出しを `mat_read_line`（出力先 `$nowrite`）として発行する。
 
 `wait` は SDM 3.6.13 のとおりタグと同時発行を検証する。MV はこのバックエンドでも
-発行時に完了する（CPU `Sim` と公式エミュレータと同じ）ため、先行する MV は同じ
-ストリーム内で完了しており、`wait` 自体は追加の停止を必要としない。
+発行時に完了する（CPU `Sim` と公式エミュレータと同じ）ので、`wait` の結果は
+プログラムの文面だけで決まり、`lower_program` が `run::DtDone` で解く。`wait` は
+そのタグの完了済みで未消費の MV を1本消費する。1本もなければプログラムはそこで止まり、
+その語と以降の PE 命令・MV 命令は発行しない（以降の `wait` も見ない）。2本以上あれば
+エミュレータと同じくエラー（`PE waits for double asserted DT done flag`）にする。
 
 DAR はグループごとに 1,024 エントリ、DARBUF は 512 アドレス語。`l2bmdars` は
 L2BM の 64 長語/サイクルを 128 アドレス語（MSB が偶数番地）に分けて DARBUF へ書き、
@@ -533,7 +536,8 @@ MV の `$di` は 16 長語ごとに DAR を引き、`nd` で同じエントリ�
 - MV DRAM indirect: 送信・受信・両方の `$di`、`nd` の有無、mvb/mvb2/mvb4/mvd/mvr 系。
 - operand addressing: BAR/T 間接/`j` を ALU・MAU・L1BM・行列で、固定値 6 種、
   BAR 出力、T、OMR マスク。
-- noforward and wait: `aluf`/`mauf`/`mreadf`/`$lbi` の更新抑止、複数命令式、wait。
+- noforward and wait: `aluf`/`mauf`/`mreadf`/`$lbi` の更新抑止、複数命令式、wait（MV の
+  消費と、完了済みの MV がない `wait` での停止）。
 
 比較対象は LM0/LM1/GRF0/GRF1、T、OMR、`aluf`/`mauf`/`mreadf`、行列、L1BM、L2BM、
 `$lbi`、BAR、PDM、DRAM、DAR、DARBUF、DAR アドレス。

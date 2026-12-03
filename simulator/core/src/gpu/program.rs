@@ -418,8 +418,22 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
     // that touches L1BM, or at the end, and dropped when a later forwarding word replaces
     // `$lbf`. No operation in between writes L1BM, so it reads what the word would have read.
     let mut pending_lbf: Option<GpuOp> = None;
+    // MV instructions complete in program order, so which `wait` stops the program, and
+    // whether one fails, follows from the program text (`run::DtDone`).
+    let mut dt = crate::run::DtDone::default();
     for (lineno, line) in program {
         words += u64::from(line.words());
+        // The assembler checks every word, also those after a `wait` that stops the program.
+        if let Line::Pe(exprs) = line {
+            crate::issue::check(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
+            check_wait(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
+        }
+        // After a `wait` stopped the program, no PE or MV instruction executes.
+        if matches!(line, Line::Pe(_) | Line::Nop { .. } | Line::Mv(_))
+            && !dt.line(line).map_err(|e| format!("line {lineno}: {e}"))?
+        {
+            continue;
+        }
         match line {
             Line::Nop { .. } => dars_run.end(),
             // DRAM records are initial contents (the driver uploads them) and `d get`
@@ -440,23 +454,12 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
                 mv_lines += 1;
                 ops.push(GpuOp::Mv(desc));
                 op_lines.push(*lineno);
+                dt.complete(mv.tag);
             }
             Line::Pe(exprs) => {
                 pe_lines += 1;
-                crate::issue::check(exprs).map_err(|e| format!("line {lineno}: {e}"))?;
                 crate::machine::check_alu_rounding(exprs)
                     .map_err(|e| format!("line {lineno}: {}", e.message()))?;
-                // SDM 3.6.4/3.6.13: a wait must accompany another PE expression and
-                // its tag must be nonzero. Every MV completes in program order, so an
-                // issued wait is already satisfied.
-                if exprs.iter().any(|e| matches!(e.op, Op::Wait(_))) {
-                    if exprs.len() < 2 {
-                        return Err(format!("line {lineno}: wait without another PE expression"));
-                    }
-                    if exprs.iter().any(|e| matches!(e.op, Op::Wait(0))) {
-                        return Err(format!("line {lineno}: wait tag 0 is invalid"));
-                    }
-                }
                 let update_forward = !exprs.iter().any(|e| matches!(e.op, Op::Noforward));
                 let has_mread = exprs.iter().any(|e| matches!(e.op, Op::MatRead { .. }));
                 for expr in exprs {
@@ -598,6 +601,19 @@ pub fn lower_program(program: &[(usize, Line)]) -> Result<LoweredProgram, String
         dram_longs = dram_longs.max(1 << 20);
     }
     Ok(LoweredProgram { ops, op_lines, dram_init, words, pe_lines, mv_lines, dram_longs, scratch_longs, indirect })
+}
+
+/// SDM 3.6.4/3.6.13: a wait must accompany another PE expression and its tag must be nonzero.
+pub fn check_wait(exprs: &[Expr]) -> Result<(), String> {
+    if exprs.iter().any(|e| matches!(e.op, Op::Wait(_))) {
+        if exprs.len() < 2 {
+            return Err("wait without another PE expression".into());
+        }
+        if exprs.iter().any(|e| matches!(e.op, Op::Wait(0))) {
+            return Err("wait tag 0 is invalid".into());
+        }
+    }
+    Ok(())
 }
 
 /// The descriptor checks of the per-line launchers, done once at lowering.
@@ -1641,5 +1657,45 @@ impl Gpu {
 fn bytes_of_slice<T: Copy>(values: &[T]) -> &[u8] {
     // SAFETY: plain `repr(C)` integer structs.
     unsafe { std::slice::from_raw_parts(values.as_ptr() as *const u8, std::mem::size_of_val(values)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lower(src: &str) -> Result<LoweredProgram, String> {
+        lower_program(&crate::vsm::parse(src).unwrap())
+    }
+
+    fn kinds(p: &LoweredProgram) -> Vec<&'static str> {
+        p.ops
+            .iter()
+            .filter_map(|op| match op {
+                GpuOp::Alu(..) => Some("alu"),
+                GpuOp::Mv(..) => Some("mv"),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `wait` lowers with the rules of `run::DtDone` (the reproducers `pe-wait-*`).
+    #[test]
+    fn wait_consumes_stops_and_fails_like_the_emulator() {
+        // Consumed: the word runs.
+        let p = lower("mvp/n64i01 $lc0 $d0\nlpassa $lr0 $ls0; wait i01\n").unwrap();
+        assert_eq!(kinds(&p), ["mv", "alu"]);
+        // None completed: neither the word nor any later PE or MV instruction runs, and later
+        // waits are not looked at; the words still count.
+        let p = lower(
+            "mvp/n64i02 $lc0 $d0\nmvp/n64i02 $lc0 $d0\nlpassa $lr0 $ls0; wait i01\n\
+             mvp/n64 $d0@0 $lc512@0.0\nnop; wait i02\nlpassa $lr2 $ls2\n",
+        )
+        .unwrap();
+        assert_eq!(kinds(&p), ["mv", "mv"]);
+        assert_eq!(p.words, 6);
+        // Two completed: an error.
+        let e = lower("mvp/n64i01 $lc0 $d0\nmvp/n64i01 $lc64 $d64\nnop; wait i01\n").err().unwrap();
+        assert!(e.contains("PE waits for double asserted DT done flag"), "{e}");
+    }
 }
 

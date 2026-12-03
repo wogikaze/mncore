@@ -14,7 +14,7 @@ mod jit;
 mod program;
 pub use jit::{JitProgram, Timeline, TimelineOp};
 pub use program::{
-    implied_mread_op, interleave_l1bm_writes, lower_program, order_word, GpuOp, GpuProgram, LoweredProgram, PROGRAM_BLOCKS, PROGRAM_FLAG_BARRIER,
+    check_wait, implied_mread_op, interleave_l1bm_writes, lower_program, order_word, GpuOp, GpuProgram, LoweredProgram, PROGRAM_BLOCKS, PROGRAM_FLAG_BARRIER,
     PROGRAM_KIND_NAMES, PROGRAM_THREADS,
 };
 
