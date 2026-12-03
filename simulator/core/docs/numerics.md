@@ -35,7 +35,7 @@ cargo run --release --bin difftest_fuzz -- 10 1 40
 道具の限界:
 
 - `difftest_fuzz` は、入力の精度拡張 `e` と精度縮減 `r`、出力の `r`、`hm*`、`hmwrite` / `hmread` を生成しない。
-  これらの不一致（下の ✗ の多く）は fuzz では見つからなかった。
+  監査で見つかった不一致の多くは、これらのせいで fuzz では見つからなかった。
 - `difftest_file` は、同じ場所を複数回 `d get` すると最後の値だけを比べる。途中の状態はアドレスを変えて比べる。
 - `d getf` / `d geth` / `d getd` の `(0x…, 0x…)` 形式の行は、要素をつないで1長語として読む。
   単語単位の `d get`（`$m` など）と行列レジスタの行はシミュレータが表示しないので比べられない。
@@ -144,7 +144,7 @@ SDM 4.3 は c を「仮数部長を無限として加算」と書くが、加算
 | 項目 | エミュレータの挙動 | Sim | 再現 |
 |---|---|---|---|
 | `msl` / `msr` の出力2長語の下位側（SDM 表 3.9 は「2長語動作 no」で、第1入力の下位側が入るはず） | 0。PE 間で動くのは1長語だけ（SDK 0.9 は SDM どおり第1入力の下位側） | ✓（チャレンジ版） | |
-| 精度指定のない `msl` / `msr` に固定値（`$peid`、`$msb1` など） | 64ビットの長語1つとして扱う（`$msb1` は `8000000000000000`） | ✗（32ビットを2つ並べる） | `alu-msl-fixed-operand` |
+| 精度指定のない `msl` / `msr` に固定値（`$peid`、`$msb1` など） | 64ビットの長語1つとして扱う（`$msb1` は `8000000000000000`。`$subpeid`、`$l1bid` も同じ） | ✓ | `alu-msl-fixed-operand`, `alu-msr-fixed-operand` |
 | `rsqrt`（SDM は「精度は5ビット程度」） | 入力の指数の偶奇と仮数の上位4ビットだけで決まる。0 と ∞ も特別扱いせず、符号は無視し、出力の符号は常に + | ✓ | |
 | `u` を受け付けないはずの命令（and、xor、lsl、passa、rsqrt、floor、relu 系、float の max/min など） | アセンブラは受理し、結果は変わらない。`ugbfn` と `ugpassa` だけは拒否 | ✓ | |
 | 半語でない精度（`d`、`f` など）の入力 `r` | アセンブラは受理し、エミュレータが実行時に "ialuc.rounda can be used only with half-word"（InvalidArgument）で止まる。`msl $lr0vr` も同じ。`s` と `h` では使える | ✓ | |
@@ -215,7 +215,7 @@ SDM 3.6.1.17〜18 の「nop と noforward を除いた直前のステップで�
 | 項目 | エミュレータの挙動 | Sim | 再現 |
 |---|---|---|---|
 | MV 命令の完了時刻 | 発行と同時に完了する。ハザード違反の列はアセンブラが拒否する | ✓ | |
-| `wait`（SDM 3.6.13） | 完了済みで未消費の MV が 0 本なら止まり、以降を実行しない。1本なら消費して進む。2本以上なら "PE waits for double asserted DT done flag" で異常終了 | ✗（何もしない） | `pe-wait-no-mv`, `pe-wait-double-done` |
+| `wait`（SDM 3.6.13） | タグごとに、完了済みで未消費の MV を数える。1本なら消費して進む。0本なら止まり、その語も以降の PE 命令・MV 命令も実行しない（デバッグ文は動き、止まった後の `wait` は何も起こさない）。2本以上なら "PE waits for double asserted DT done flag" で異常終了 | ✓ | `pe-wait-no-mv`, `pe-wait-double-done`, `pe-wait-tags`, `pe-wait-after-halt` |
 | `nd` なしの DRAM 間接参照（SDM 3.5.6「アドレスは DAR[M] + i」） | SDM どおり、塊 i は `16 × (DAR[M] + i)` | ✓ | `mv-indirect-no-nd` |
 | `nd0` | アセンブラが受理し、`nd` なしと同じ | ✓ | `mv-indirect-nd0` |
 | `nd` ありの DRAM 間接参照 | 読み書き・全モードで SDM どおり。全グループに分配する転送の塊番号は各グループの DRAM で数える | ✓ | |
@@ -339,4 +339,5 @@ python3 proofs_lean/scripts/check_single_fma_kernel.py \
 - 既定の `$lbf` の下位側の長語。
 - `e` / `r` の縮約を誤った語長で書いたときに `$lbi` に残る内容。
 - 半精度の指数が最大で仮数が非ゼロの値に対する `fmwrite e`。
+- `difftest_fuzz` seed 1 の run 3: `fvfma … $aluf … /$imr2 $omr1` でエミュレータは "IALU is disabled" で止まるが、シミュレータは止まらない（原因は未調査）。
 - アセンブラが拒否する入力の多く（範囲外の `hbfn/n`、`wait i00`、表せない L1B リスト、2長語縮約の未対応演算など）を、シミュレータのパーサは受理する。正しいプログラムの結果には影響しない。

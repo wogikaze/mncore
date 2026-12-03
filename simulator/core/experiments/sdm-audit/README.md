@@ -5,6 +5,11 @@ SDM（MN-Core 2 ソフトウェア開発者マニュアル）の1〜4章と、Co
 結果は `simulator/core/docs/numerics.md` にまとめている。
 
 `repro/` には、監査の時点でシミュレータがエミュレータと一致しなかった挙動の最小の VSM を置いた。
+監査は `viz/` 時代の古いツリーに対して行い、多くは上流の修正（PR #2）で、残りはこのディレクトリと一緒に入った修正で直った。
+現在 `run.sh` で不一致が出るのは、チャレンジ版と SDK 0.9 で挙動が分かれ、シミュレータが SDK 0.9 側に合っている
+`l1-address-past-end` と `dbg-dset-no-n-drops-cb` だけである（numerics.md の「SDK 0.9 との差」）。
+エミュレータがエラーにするもの（`dbg-dset-out-of-range`、`dbg-dset-short-payload`、`mau-gm-input-e-error`、
+`pe-wait-double-done`）は dump がなく `difftest_file` も止まるが、シミュレータが同じく止まることを `sdm_audit.rs` で確かめている。
 `l2-dars-consecutive-nop` だけは一致する対照で、`l2-dars-consecutive` との差が nop 1つであることを示す。
 
 ```sh
@@ -16,7 +21,7 @@ simulator/core/experiments/sdm-audit/run.sh
 シミュレータを直した再現 VSM は `simulator/core/tests/sdm_audit.rs` の `FIXED` に加え、この dump と比べる回帰テストにする。
 `FIXED` のうち MAU と ALU の再現 VSM は、`simulator/core/scripts/gpu-sdm-audit.sh` が GPU バックエンドの3つの実行方式でも CPU と比べる。
 
-監査時点の出力（不一致数、または `difftest_file` が止まった理由）:
+監査時点（古いツリー）の出力（不一致数、または `difftest_file` が止まった理由）:
 
 | ファイル | 結果 | 内容 |
 |---|---|---|
