@@ -80,6 +80,9 @@ SDM 4.3 は c を「仮数部長を無限として加算」と書くが、加算
   （`dvfmau` a = `a6459c860b63a7b1`、b = `561fffffffffffff`、c = `3fd0000000000000` → `3fd0000000000000`。厳密な丸めなら `3fcfffffffffffff`）。
 - 両方の規則は mncore-fpga の WP12 が見つけ（`mnfp_ref.py` はベクタと境界の探査の全行で公式と一致）、
   `experiments/vector-float-diff` のプログラム（`tests/float_reference`）でも確かめた（2026-12-01）。
+- 行列積でも、y がずっと大きいときは内積を捨てる。y の最上位ビットの指数 − 積の指数（共通指数の和）が
+  log2（1行の積の数）+ y の仮数のビット数 + 3 以上なら捨てる（`dm` 57、`fm` 28、`gm` 29、`hm` 30。`hm` の y は単精度）。
+  `fm` / `gm` では、y が 2 の冪で内積がその境界をまたいで丸めるときだけ見える（`mau-matrix-drop-product`）。
 - 行列の「積の指数」は、行と x それぞれのブロックの共通指数の和である。内積が厳密に 0 でも、共通指数が大きければ c は捨てられる。
   例（疑似単精度、内積 0、共通指数の和 35）: c = 1.0 は 2.0 に、c = 5.0 は 6.0 に、c = 0.75 は 0 になる。
 
@@ -97,7 +100,7 @@ SDM 4.3 は c を「仮数部長を無限として加算」と書くが、加算
 以前この文書は「`hv*` には位置合わせがない」と書いていたが、それは単精度出力だけを見た結論だった。
 
 再現: `mau-hv-adder-grid`（`hvfmar`、a=3E01、b=3F00、c=B0800000 → emu 3f02 / sim 3f01）、
-`mau-fv-drop-small-product`、`mau-dv-drop-small-product`、`mau-hmfmar-drop-product`。
+`mau-fv-drop-small-product`、`mau-fv-drop-single-output`、`mau-dv-drop-small-product`、`mau-hmfmar-drop-product`、`mau-matrix-drop-product`。
 
 ### 特別な値
 
@@ -115,7 +118,7 @@ SDM 4.3 は c を「仮数部長を無限として加算」と書くが、加算
 |---|---|---|---|
 | 拡張表現の因子を含む積の丸め（SDM 4.5 は「右シフトして丸める」とだけ書く） | RNE ではない。9ビット仮数の全組み合わせを測った表で再現する（`experiments/hmmul-rounding/`、`tests/hmmul_reference`） | ✓ | |
 | `hmfma` の y を揃える格子 | 非拡張の積の格子より 10 ビット細かい `2^(ca+cb−2bias+2−28)` | ✓ | |
-| 共通指数が 1〜5 のブロックの拡張表現（指数 = 共通指数 − 6） | 負の指数をそのまま使う。`hbfe` からは出ず、生データを `hmwrite` したときだけ起きる | ✗（0 で止める） | `mau-hm-ext-low-common` |
+| 共通指数が 1〜5 のブロックの拡張表現（指数 = 共通指数 − 6） | 負の指数をそのまま使う。`hbfe` からは出ず、生データを `hmwrite` したときだけ起きる | ✓ | `mau-hm-ext-low-common` |
 
 ### ブロックフロート化（SDM 4.4）
 
@@ -130,8 +133,8 @@ SDM 4.3 は c を「仮数部長を無限として加算」と書くが、加算
 |---|---|---|---|
 | `fv*r` / `fm*r` / `gm*r`（SDM 3.6.9.25 は `r` を倍精度→単精度と半精度→半精度にだけ定義） | アセンブラが受理し、単精度出力2つを半精度に丸めて上位側の単語に置く | ✓ | `mau-fm-output-r` |
 | 出力が半精度2つ（1単語）のときのマスクフラグ（SDM 3.6.9.26） | bit3 と bit2 が各要素の非負、bit1〜0 は 0（SDM どおり） | ✓ | `mau-fv-output-r-flags` |
-| `gmmul` の入力に `e` | 結果を使った時点で "EXTA=1 and dmode=pseudo_single_word happens undefined behaviour" エラー。`$nowrite` に捨てればエラーにならない | ✗（値を出す） | `mau-gm-input-e-error` |
-| `hmwrite $llm…vr $llx` | 丸めた半精度4つを行 a+2c に書き、行 a+2c+1 を 0 にする | ✗ | `mau-hmwrite-llr` |
+| `gmmul` の入力に `e` | 結果を使った時点で "EXTA=1 and dmode=pseudo_single_word happens undefined behaviour" エラー。`$nowrite` に捨てればエラーにならない | ✓ | `mau-gm-input-e-error` |
+| `hmwrite $llm…vr $llx` | 丸めた半精度4つを行 a+2c に書き、行 a+2c+1 を 0 にする | ✓ | `mau-hmwrite-llr` |
 | `hmwrite` で語長 ll の奇数行アドレス | アセンブラが受理し、最下位ビットを無視する（`$llx1` は `$llx0`） | ✓ | `mau-hmwrite-odd-row`, `mau-hmwrite-row-9` |
 | 行列アドレスが行数以上（16 未満） | 行数で割った余り | ✓ | |
 | 拡張・縮減できないはずの入力（`fmmul $lx $r0ve`、`hmmul $lx $llr0vr`） | アセンブラが受理し、値を変換して計算する | ✓ | |
@@ -255,7 +258,7 @@ SDM 3.6.1.17〜18 の「nop と noforward を除いた直前のステップで�
 | `gmmul` の入力に `e` | 同上 |
 
 結果を `$nowrite` に捨てるだけなら、エラーにならない。
-シミュレータは、不正な結果に「毒」の印を付けて伝播させ、同じ時点でエラーにする（`gmmul` の `e` は未対応）。
+シミュレータは、不正な結果に「毒」の印を付けて伝播させ、同じ時点でエラーにする。GPU 版は遅延エラーを持たないので、`gm*` の `e` の行は下ろさない。
 マスクレジスタへの書き込みはデータ値ではなく別に生成したフラグを使うため、無効フォワーディングのデータエラーを強制しない。
 
 ## SDK 0.9 との差
@@ -331,7 +334,7 @@ python3 proofs_lean/scripts/check_single_fma_kernel.py \
 - 複数の MV 命令間の制約（SDM 3.5.9）。アセンブラの `--enable-mv-checker` は既定で無効で、シミュレータも検査しない。
 - MV の優先度（SDM 3.5.7）。MV が即時に完了するため値に影響しない。
 - ハザード（SDM 3.6.3）を実行時に検査すること。`hazard.rs` は静的解析で、アセンブラの受理・拒否と一致する（SDM の例と nop を1つ減らした変種 27本）が、`Sim::run` は検査しない。
-- `dm*` の精度縮減付き出力と `hmfmar` で、積を捨てる正確な境界。
+- 行列積の命令は `difftest_mau` の対象外で、上の行列の規則は再現 VSM の dump だけで確かめている。
 - flat モードでの値（`difftest_file` は auto-stride モードでアセンブルする）。
 - 既定の `$lbf` の下位側の長語。
 - `e` / `r` の縮約を誤った語長で書いたときに `$lbi` に残る内容。
