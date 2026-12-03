@@ -735,13 +735,13 @@ fn section_write16() -> Section {
         "ffaddr,1L,PE 1L",
         format!("l1bmrffaddr $lm0v {}", l1_dst_op(false, Some(a))),
     );
-    let a = g.l1_dst("l1bmr round", 8, 24);
+    let a = g.l1_dst("l1bmr round", 8, 32);
     g.case(
         "l1bmr round",
         "ffaddr,2L,PE 2L",
         format!("l1bmrffaddr $llm0v {}", l1_dst_op(true, Some(a))),
     );
-    let a = g.l1_dst("l1bmr round", 8, 24);
+    let a = g.l1_dst("l1bmr round", 8, 32);
     g.case(
         "l1bmr round",
         "ffaddr,2L,PE 1L",
@@ -753,13 +753,13 @@ fn section_write16() -> Section {
         "ffadd e,2L,PE 2L",
         format!("l1bmrffadd $llm0ve {}", l1_dst_op(true, Some(a))),
     );
-    let a = g.l1_dst("l1bmr ext", 4, 32);
+    let a = g.l1_dst("l1bmr ext", 4, 16);
     g.case(
         "l1bmr ext",
         "ffadd e,1L dest,PE 2L",
         format!("l1bmrffadd $llm0ve {}", l1_dst_op(false, Some(a))),
     );
-    let a = g.l1_dst("l1bmr ext+round", 8, 24);
+    let a = g.l1_dst("l1bmr ext+round", 8, 32);
     g.case(
         "l1bmr ext+round",
         "ffaddr,2L,PE 2L e",
@@ -771,7 +771,7 @@ fn section_write16() -> Section {
         "hfadd,1L",
         format!("l1bmrhfadd $lm0v {}", l1_dst_op(false, Some(a))),
     );
-    let a = g.l1_dst("l1bmr alias", 8, 24);
+    let a = g.l1_dst("l1bmr alias", 8, 32);
     g.case(
         "l1bmr alias",
         "hfadd,2L",
@@ -790,7 +790,7 @@ fn section_write16() -> Section {
         "hfadd,1L,PE 2L",
         format!("l1bmrhfadd $llm0v {}", l1_dst_op(false, Some(a))),
     );
-    let a = g.l1_dst("l1bmr alias", 8, 24);
+    let a = g.l1_dst("l1bmr alias", 8, 32);
     g.case(
         "l1bmr alias",
         "hfadd,2L,PE 1L",
@@ -802,7 +802,7 @@ fn section_write16() -> Section {
         "hfaddr,1L,PE 1L",
         format!("l1bmrhfaddr $lm0v {}", l1_dst_op(false, Some(a))),
     );
-    let a = g.l1_dst("l1bmr ext+round", 8, 24);
+    let a = g.l1_dst("l1bmr ext+round", 4, 16);
     g.case(
         "l1bmr ext+round",
         "ffaddr e,1L dest,PE 2L",
@@ -951,13 +951,13 @@ fn section_write4() -> Section {
         "ffaddr,1L,PE 1L",
         format!("l1bmr4ffaddr $lm0v {}", l1_dst_op(false, Some(a))),
     );
-    let a = g.l1_dst("l1bmr4 round", 16, 64);
+    let a = g.l1_dst("l1bmr4 round", 32, 128);
     g.case(
         "l1bmr4 round",
         "ffaddr,2L,PE 2L",
         format!("l1bmr4ffaddr $llm0v {}", l1_dst_op(true, Some(a))),
     );
-    let a = g.l1_dst("l1bmr4 round", 16, 64);
+    let a = g.l1_dst("l1bmr4 round", 32, 128);
     g.case(
         "l1bmr4 round",
         "ffaddr,2L,PE 1L",
@@ -969,13 +969,13 @@ fn section_write4() -> Section {
         "ffadd e,2L,PE 2L",
         format!("l1bmr4ffadd $llm0ve {}", l1_dst_op(true, Some(a))),
     );
-    let a = g.l1_dst("l1bmr4 ext", 16, 128);
+    let a = g.l1_dst("l1bmr4 ext", 16, 64);
     g.case(
         "l1bmr4 ext",
         "ffadd e,1L dest,PE 2L",
         format!("l1bmr4ffadd $llm0ve {}", l1_dst_op(false, Some(a))),
     );
-    let a = g.l1_dst("l1bmr4 ext+round", 16, 64);
+    let a = g.l1_dst("l1bmr4 ext+round", 32, 128);
     g.case(
         "l1bmr4 ext+round",
         "ffaddr,2L,PE 2L e",
@@ -987,7 +987,7 @@ fn section_write4() -> Section {
         "hfadd,1L",
         format!("l1bmr4hfadd $lm0v {}", l1_dst_op(false, Some(a))),
     );
-    let a = g.l1_dst("l1bmr4 alias", 16, 64);
+    let a = g.l1_dst("l1bmr4 alias", 32, 128);
     g.case(
         "l1bmr4 alias",
         "hfadd,2L",
@@ -1084,6 +1084,68 @@ fn section_write4cross() -> Section {
     ] {
         g.case(form, option, line.to_string());
         g.region("$lbi write", K_LBI, 0, 64);
+    }
+    g.finish()
+}
+
+// ---------------------------------------------------------------------------
+// Section 3b: e and r options of 16x1 and 4x4 reductions
+// ---------------------------------------------------------------------------
+
+fn section_reduce_er() -> Section {
+    let mut g = Gen::new("reduce e/r");
+    // e and r on fadd, max and min, 16x1 and 4x4, every combination of the operand
+    // lengths. The L1BM layout follows the L1BM operand's length (measured with the
+    // emulator, experiments/sdm-audit/repro/l1-reduce-*): `$lb` keeps one long
+    // word per PE (with e only the upper one), `$llb` two (with r the lower one is 0).
+    // Max/min extend halves without normalizing and round singles to halves with a
+    // clamped exponent field.
+    for red in ["l1bmr", "l1bmr4"] {
+        for rrn in ["ffadd", "fmax", "fmin"] {
+            for round in [false, true] {
+                for ext in [false, true] {
+                    for dst_two in [false, true] {
+                        for src_two in [false, true] {
+                            let per_cycle = match (red, dst_two) {
+                                ("l1bmr", false) => 4,
+                                ("l1bmr", true) => 8,
+                                (_, false) => 16,
+                                (_, true) => 32,
+                            };
+                            let a = g.l1_dst("l1bmr e/r", per_cycle, per_cycle * 4);
+                            g.case(
+                                &format!("{red} e/r"),
+                                &format!(
+                                    "{rrn}{}{},L1 {},PE {}",
+                                    if round { "r" } else { "" },
+                                    if ext { " e" } else { "" },
+                                    if dst_two { "2L" } else { "1L" },
+                                    if src_two { "2L" } else { "1L" }
+                                ),
+                                format!(
+                                    "{red}{rrn}{} {} {}",
+                                    if round { "r" } else { "" },
+                                    pe_op(0, 0, src_two, ext),
+                                    l1_dst_op(dst_two, Some(a))
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for red in ["l1bmr", "l1bmr4"] {
+        for (option, line) in [
+            ("ffadd e, $lbi", format!("{red}ffadd $llm0ve $lbi")),
+            ("fmax e, $lbi", format!("{red}fmax $lm0ve $lbi")),
+            ("ffaddr, $llbi", format!("{red}ffaddr $llm0v $llbi")),
+            ("fminr e, $llbi", format!("{red}fminr $lm0ve $llbi")),
+            ("fmaxr, $lbi", format!("{red}fmaxr $llm0v $lbi")),
+        ] {
+            g.case(&format!("{red} e/r $lbi"), option, line);
+            g.region("$lbi write", K_LBI, 0, 64);
+        }
     }
     g.finish()
 }
@@ -1920,6 +1982,7 @@ fn main() {
         section_write16(),
         section_write4(),
         section_write4cross(),
+        section_reduce_er(),
         section_roundtrip(),
         section_gather(),
         section_wrap(),

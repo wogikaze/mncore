@@ -73,6 +73,9 @@ if [ "$with_gpu" = 1 ]; then
     # The first JIT run compiles for a few minutes; the CUBIN is cached in
     # target/gpu-jit-cache afterwards.
     ./target/release/gpu_run_program benchmarks/mnist_train_step.vsm --engine jit || fail=1
+
+    step "GPU: L1BM/L2BM behaviors fixed after the SDM audit"
+    ./target/release/gpu_run_program experiments/sdm-audit/gpu_l1l2.vsm --engine program || fail=1
 fi
 
 echo

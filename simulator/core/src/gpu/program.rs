@@ -235,6 +235,15 @@ fn order_step<'a>(exprs: &'a [Expr], mask: &MaskState) -> Vec<&'a Expr> {
                 }
             }
         }
+        // `l2bmdars` runs before `l2bmdarw` of the same step whatever the written order
+        // (CPU: Blocks::l2).
+        if matches!(exprs[i].op, Op::L2(L2Op::Dars)) {
+            for j in 0..n {
+                if matches!(exprs[j].op, Op::L2(L2Op::Darw)) {
+                    edge[i][j] = true;
+                }
+            }
+        }
         // An L1BM-to-PE transfer applies the mask registers as they were before the
         // step (machine.rs writes these transfers first; see tests/mask_reference.rs),
         // so it runs before any expression of the step that writes a mask register.
@@ -273,8 +282,8 @@ fn l1_write_cycle_range(l: &L1WriteLine, addr: u32, c: u32) -> (u32, u32) {
         0 => if l.wl == 4 { 8 } else { 4 },
         1 => 64,
         2 => if l.wl == 4 { 32 } else { 16 },
-        _ if l.round => if four { 16 } else { 4 },
-        _ if l.ext || l.wl == 4 => if four { 32 } else { 8 },
+        // Reductions follow the L1BM operand's word length, with e and r too.
+        _ if l.wl == 4 => if four { 32 } else { 8 },
         _ => if four { 16 } else { 4 },
     };
     (addr + c * step, step)

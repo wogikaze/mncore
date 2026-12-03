@@ -2146,11 +2146,9 @@ __device__ __forceinline__ void l1_write_line_body(
             int four = (op == 4);
             int groups = four ? 4 : 1;
             int n = four ? 4 : 16;
-            int step;
-            if (round_it) step = four ? 16 : 4;
-            else if (ext) step = four ? 32 : 8;
-            else if (dwl == 4) step = four ? 32 : 8;
-            else step = four ? 16 : 4;
+            // The layout follows the L1BM operand's word length, with e and r too
+            // (CPU: pe_to_l1).
+            int step = (dwl == 4) ? (four ? 32 : 8) : (four ? 16 : 4);
             for (int g = 0; g < groups; ++g) {
                 if (part >= 0 && g != part) continue;
                 unsigned long long v0[16];
@@ -2197,32 +2195,26 @@ __device__ __forceinline__ void l1_write_line_body(
                     }
                     res[k] = r;
                 }
-                unsigned off;
+                unsigned off = (unsigned)((four ? g * (dwl == 4 ? 8 : 4) : 0) + sub);
+                unsigned long long base_a = (unsigned long long)addr + (unsigned long long)(c * step) + off;
                 if (round_it) {
-                    off = (unsigned)((four ? g * 4 : 0) + sub);
+                    // The packed halves; with a two long word operand the lower long
+                    // word is 0 and the turnaround register's LSB plane is kept.
                     unsigned long long v = pack_rounded(res[0], red_longs > 1 ? res[1] : 0);
                     if (has_addr) {
-                        l1bm[base_l1 + (int)(((unsigned long long)addr + (unsigned long long)(c * step) + off) % 8192)] = v;
+                        l1bm[base_l1 + (int)(base_a % 8192)] = v;
+                        if (dwl == 4) l1bm[base_l1 + (int)((base_a + 4) % 8192)] = 0;
                     }
                     if (upd) lbi[lbi_base + c * 128 + (int)off] = v;
                 } else {
-                    // With `e` the CPU writes both reduced long words even to a
-                    // one long word destination (blocks.rs ext branch).
-                    if (dwl == 4 || ext) {
-                        off = (unsigned)((four ? g * 8 : 0) + sub);
-                        if (has_addr) {
-                            l1bm[base_l1 + (int)(((unsigned long long)addr + (unsigned long long)(c * step) + off) % 8192)] = res[0];
-                            l1bm[base_l1 + (int)(((unsigned long long)addr + (unsigned long long)(c * step) + off + 4) % 8192)] = res[1];
-                        }
-                        if (upd) lbi[lbi_base + c * 128 + (int)off] = res[0];
-                        if (upd) lbi[lbi_base + c * 128 + (int)off + 64] = res[1];
-                    } else {
-                        off = (unsigned)((four ? g * 4 : 0) + sub);
-                        if (has_addr) {
-                            l1bm[base_l1 + (int)(((unsigned long long)addr + (unsigned long long)(c * step) + off) % 8192)] = res[0];
-                        }
-                        if (upd) lbi[lbi_base + c * 128 + (int)off] = res[0];
+                    // With `e` a one long word operand stores only the upper long
+                    // word, but the turnaround register gets both planes.
+                    if (has_addr) {
+                        l1bm[base_l1 + (int)(base_a % 8192)] = res[0];
+                        if (dwl == 4) l1bm[base_l1 + (int)((base_a + 4) % 8192)] = res[1];
                     }
+                    if (upd) lbi[lbi_base + c * 128 + (int)off] = res[0];
+                    if (upd && (dwl == 4 || ext)) lbi[lbi_base + c * 128 + (int)off + 64] = res[1];
                 }
             }
         }

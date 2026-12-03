@@ -767,3 +767,22 @@ L1BM から PE への転送がない PE 語も `$lbf` を更新する（mncore-f
 毎語に足すと `mnist_train_step` の op が 1,247 から 1,927 に増え、インタプリタが 9.6 ms から 11.7 ms に
 遅くなった。遅らせると op は 1,513、インタプリタは 10.4 ms になる。こうした語の後には `$lbf` を読めるので、lowering の
 「有効でない転送レジスタ」の検査にも通る。
+
+## SDM 監査の L1BM/L2BM 修正の反映（2026-12-03）
+
+`experiments/sdm-audit/repro/` の `l1-reduce-e-to-lb`、`l1-reduce-r-to-llb`、`l2-darw-dars-same-step`、
+`l2-lbi-operand` を CPU シミュレータで直し（`tests/sdm_audit.rs` の `FIXED`）、GPU にも同じ規則を入れた。
+
+- L1BM 縮約の `e`/`r` の配置は L1BM オペランドの語長で決まる（`l1_write_line_body`、
+  `l1_write_cycle_range`）。`$lb` は PE ごとに 1 長語（`e` では上位側だけ、折り返しレジスタは両プレーン）、
+  `$llb` は 2 長語（`r` では下位側が 0、折り返しレジスタは MSB プレーンだけ）。
+- 同じステップの `l2bmdars` は書いた順によらず `l2bmdarw` より先に実行する（`order_step`）。
+- `$lbi` を L2BM 命令のオペランドにすると L1BM アドレス 0（`l2_line_from_expr`、`l2_reduce_line_from_expr`）。
+
+検証:
+
+- `gpu_l1_conformance` に section `reduce e/r`（fadd/max/min × 16x1/4x4 × e/r × 語長、`$lbi`/`$llbi`）を足した。
+- `gpu_mem_conformance` の L2BM reductions に `$lbi` オペランド、DAR section に同じステップの
+  `l2bmdarw; l2bmdars`（単独、連続、nop の後）を足した。
+- `experiments/sdm-audit/gpu_l1l2.vsm`（`gpu_l1l2.py` で生成）は同じ挙動をまとめたプログラムで、
+  `gpu_run_program --engine lines|program|jit` の 3 方式とも CPU シミュレータと全状態が一致する。

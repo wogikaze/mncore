@@ -1592,7 +1592,8 @@ pub fn l2_line_from_expr(expr: &Expr) -> Option<L2Line> {
     let addr_of = |op: &Operand| -> Option<u32> {
         match op {
             Operand::L2bm { addr, .. } => Some(*addr),
-            Operand::L1bm { addr: Some(a), .. } => Some(*a),
+            // `$lbi` is L1BM address 0 here (CPU: Blocks::l2).
+            Operand::L1bm { addr, .. } => Some(addr.unwrap_or(0)),
             _ => None,
         }
     };
@@ -1724,7 +1725,8 @@ pub fn l2_reduce_line_from_expr(expr: &Expr) -> Option<L2RedLine> {
     let addr_of = |op: &Operand| -> Option<u32> {
         match op {
             Operand::L2bm { addr, l2b: None } => Some(*addr),
-            Operand::L1bm { addr: Some(a), .. } => Some(*a),
+            // `$lbi` is L1BM address 0 here (CPU: Blocks::l2).
+            Operand::L1bm { addr, .. } => Some(addr.unwrap_or(0)),
             _ => None,
         }
     };

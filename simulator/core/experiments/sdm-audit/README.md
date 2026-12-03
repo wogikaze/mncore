@@ -66,3 +66,6 @@ simulator/core/experiments/sdm-audit/run.sh
 | `pe-mreadf-default-y` | 4 / 8 | 同上（`$y` の列 0） |
 | `pe-wait-double-done` | エミュレータが異常終了 | 完了済みの MV が2本ある `wait` |
 | `pe-wait-no-mv` | 1 / 1 | 完了済みの MV がない `wait` |
+
+`gpu_l1l2.vsm`（`gpu_l1l2.py` で生成）は、直した L1BM/L2BM の挙動をまとめた GPU バックエンドの
+回帰用プログラムで、`gpu_run_program` に渡す（`simulator/core/docs/gpu-backend.md`）。

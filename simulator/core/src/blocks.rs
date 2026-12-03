@@ -116,6 +116,8 @@ pub struct BlockWrites {
     pub l2bm: Vec<(usize, usize, u64)>,
     /// New turnaround contents per L1B, when a PE-to-L1BM transfer happened.
     pub lbi: Option<Vec<[[u64; 128]; 4]>>,
+    /// `l2bmdarw` in this step; it runs after the step's `l2bmdars` (`Blocks::l2`).
+    pub darw: bool,
 }
 
 impl BlockWrites {
@@ -344,31 +346,36 @@ impl Blocks {
                                 let vals: Vec<Bus> = mabs.iter().map(|&m| src_of(m, pe, c)).collect();
                                 res.push(reduce_buses(rrn, round, ext, two || (rounded && src_two), &vals, !four)?);
                             }
+                            // The layout follows the word length of the L1BM operand, like the
+                            // reductions without e/r (measured with the emulator): with `$llb` PE p
+                            // owns long words p and 4 + p of each 8, with `$lb` long word p of each 4.
                             for pe in 0..4 {
+                                let o = if two { group * 8 + pe } else { group * 4 + pe };
                                 if rounded {
                                     // PE p's 4 halves stay together in one long word (measured with
                                     // the emulator); the orders in SDM 3.6.8.4 and 3.6.8.5 describe
-                                    // the reduction circuit and cancel out.
+                                    // the reduction circuit and cancel out. With `$llb` the lower
+                                    // long word is 0; the turnaround register's LSB plane is kept.
                                     let v = (0..4).fold(0u64, |acc, j| {
                                         let l = long(&res[pe], j / 2);
                                         (acc << 16) | ((l >> (32 - 32 * (j % 2) as u32)) & 0xffff)
                                     });
-                                    items.push((group * 4 + pe, v));
-                                    turn.push((group * 4 + pe, v));
-                                } else if four {
-                                    let hi = long(&res[pe], 0);
-                                    let lo = long(&res[pe], 1);
-                                    items.push((group * 8 + pe, hi));
-                                    items.push((group * 8 + 4 + pe, lo));
-                                    turn.push((group * 8 + pe, hi));
-                                    turn.push((64 + group * 8 + pe, lo));
+                                    items.push((o, v));
+                                    if two {
+                                        items.push((o + 4, 0));
+                                    }
+                                    turn.push((o, v));
                                 } else {
+                                    // Extended inputs give two long words per PE; `$lb` stores only
+                                    // the upper one, the turnaround register keeps both planes.
                                     let hi = long(&res[pe], 0);
                                     let lo = long(&res[pe], 1);
-                                    items.push((pe, hi));
-                                    items.push((4 + pe, lo));
-                                    turn.push((pe, hi));
-                                    turn.push((64 + pe, lo));
+                                    items.push((o, hi));
+                                    if two {
+                                        items.push((o + 4, lo));
+                                    }
+                                    turn.push((o, hi));
+                                    turn.push((64 + o, lo));
                                 }
                             }
                         }
@@ -404,10 +411,6 @@ impl Blocks {
                 if let Some(a) = addr {
                     let step = match op {
                         L1Op::Gather { .. } => 64,
-                        L1Op::Reduce { rrn, round } if round || rrn.prec == 'h' && rrn.op == RrnOp::Fadd => 4,
-                        L1Op::Reduce4 { rrn, round } if round || rrn.prec == 'h' && rrn.op == RrnOp::Fadd => 16,
-                        L1Op::Reduce { .. } if ext => 8,
-                        L1Op::Reduce4 { .. } if ext => 32,
                         L1Op::M4write { .. } | L1Op::Reduce4 { .. } => if two { 32 } else { 16 },
                         _ => if two { 8 } else { 4 },
                     };
@@ -439,15 +442,24 @@ impl Blocks {
         Ok(())
     }
 
-    /// Computes an L2BM expression. `l2bmdars` / `l2bmdarw` update the DAR
-    /// state immediately; every other form appends writes to `w`.
+    /// Computes an L2BM expression. `l2bmdars` updates the DAR state immediately and
+    /// `l2bmdarw` when `w` is applied, so that in one step `l2bmdars` runs first whatever the
+    /// written order (measured with the emulator; see `l2-darw-dars-same-step`). Every other
+    /// form appends writes to `w`.
     pub fn l2(&mut self, e: &Expr, op: L2Op, w: &mut BlockWrites) -> Result<(), ExecError> {
-        if matches!(op, L2Op::Dars | L2Op::Darw) {
-            return self.l2_dar(e, op);
+        match op {
+            L2Op::Dars => return self.l2_dar(e, op),
+            L2Op::Darw => {
+                w.darw = true;
+                return Ok(());
+            }
+            _ => {}
         }
         let addr = |o: &Operand| -> Result<usize, ExecError> {
             match o {
-                Operand::L1bm { addr: Some(a), .. } => Ok(*a as usize),
+                // The assembler accepts the turnaround register `$lbi` here and encodes it as
+                // L1BM address 0 (measured with the emulator; see `l2-lbi-operand`).
+                Operand::L1bm { addr, .. } => Ok(addr.unwrap_or(0) as usize),
                 Operand::L2bm { addr, .. } => Ok(*addr as usize),
                 other => Err(ExecError::Unsupported(format!("L2BM operand {other:?}"))),
             }
@@ -543,7 +555,7 @@ impl Blocks {
         Ok(())
     }
 
-    /// `l2bmdars` / `l2bmdarw` (SDM 3.6.7.10).
+    /// `l2bmdars` (SDM 3.6.7.10; `l2bmdarw` is `l2_dar_write`).
     ///
     /// `l2bmdars` reads 64 long words per cycle from one L2B of every group and
     /// splits each into two 32-bit address words (MSB first) in the group's
@@ -600,19 +612,20 @@ impl Blocks {
                     self.darbuf_read_addr = 0;
                 }
             }
-            L2Op::Darw => {
-                for _ in 0..4 {
-                    for group in 0..crate::mv::GROUPS {
-                        self.dar[group][self.darw_addr] =
-                            self.darbuf[group][self.darbuf_read_addr];
-                    }
-                    self.darw_addr = (self.darw_addr + 1) % DAR_ENTRIES;
-                    self.darbuf_read_addr = (self.darbuf_read_addr + 1) % DARBUF_ENTRIES;
-                }
-            }
             _ => unreachable!(),
         }
         Ok(())
+    }
+
+    /// `l2bmdarw` (SDM 3.6.7.10), applied with the step's block writes (`Blocks::l2`).
+    fn l2_dar_write(&mut self) {
+        for _ in 0..4 {
+            for group in 0..crate::mv::GROUPS {
+                self.dar[group][self.darw_addr] = self.darbuf[group][self.darbuf_read_addr];
+            }
+            self.darw_addr = (self.darw_addr + 1) % DAR_ENTRIES;
+            self.darbuf_read_addr = (self.darbuf_read_addr + 1) % DARBUF_ENTRIES;
+        }
     }
 
     pub fn apply(&mut self, w: BlockWrites) {
@@ -623,6 +636,9 @@ impl Blocks {
         });
         for (b, a, v) in w.l2bm {
             self.l2bm[b][a] = v;
+        }
+        if w.darw {
+            self.l2_dar_write();
         }
     }
 }

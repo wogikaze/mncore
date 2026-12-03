@@ -400,6 +400,15 @@ fn section_l2_reduce() -> Section {
     let dst = a.l1(64, 16);
     s.push(format!("l2bmb2 $lc{dst} $lb{src}"));
     s.push(format!("l2bmd $lc{dst} $lb{src}"));
+    // `$lbi` as an L2BM operand is L1BM address 0 (experiments/sdm-audit/repro/l2-lbi-operand).
+    let l2 = a.l2(64, 64);
+    s.push(format!("l2bmb $lc{l2} $lbi"));
+    s.push(format!("l2bmd@0/7 $lc{l2} $lbi"));
+    s.push(format!("l2bm@3 $lbi $lc{l2}"));
+    s.push(format!("l2bmd $lbi $lc{l2}"));
+    s.push(format!("l2bmrffadd $lbi $lc{l2}"));
+    s.push(format!("l2bmr2fmax $lbi $lc{l2}"));
+    s.push(format!("l2bmi@0/7 $lbi $lb{}", a.l1(16, 16)));
     s
 }
 
@@ -445,6 +454,26 @@ fn section_l2_dar() -> Section {
     let src = a.l1(64, 16);
     let dst = a.l2(64, 16);
     s.raw(format!("l2bmrffadd@0/7 $lb{src} $lc{dst};l2bmdarw"));
+    // In one step l2bmdars runs before l2bmdarw whatever the written order (measured with the
+    // emulator; experiments/sdm-audit/repro/l2-darw-dars-same-step), alone, in a run and
+    // after a nop.
+    let src0 = a.l2(256, 256);
+    let src1 = a.l2(256, 256);
+    let src2 = a.l2(256, 256);
+    let darw4 = |s: &mut Section| {
+        for _ in 0..4 {
+            s.raw("l2bmdarw".into());
+        }
+    };
+    s.raw(format!("l2bmdarw;l2bmdars $lc{src1}@.1 $dar500"));
+    darw4(&mut s);
+    s.raw(format!("l2bmdarw;l2bmdars $lc{src0}@.1 $dar510"));
+    s.raw(format!("l2bmdars $lc{src0}@.0 $dar520;l2bmdarw"));
+    s.raw(format!("l2bmdarw;l2bmdars $lc{src2}@.0 $dar540"));
+    darw4(&mut s);
+    s.raw("nop".into());
+    s.raw(format!("l2bmdarw;l2bmdars $lc{src2}@.1 $dar600"));
+    darw4(&mut s);
     s
 }
 
