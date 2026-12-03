@@ -167,7 +167,14 @@ fn statement(r: &mut Rng) -> String {
             let srcs: Vec<String> = (0..n).map(|_| src(r).trim_start_matches('-').to_string()).collect();
             format!("{u}{p}{name} {} {dst}", srcs.join(" "))
         }
-        3 => format!("{} {dst}", r.pick(&["msl", "msr"])).replacen(' ', &format!(" {} ", src(r).trim_start_matches('-')), 1),
+        3 => {
+            let input = if r.chance(20) {
+                r.pick(&["$l2bid", "$l1bid", "$mabid", "$peid", "$subpeid", "$msb1"]).to_string()
+            } else {
+                src(r).trim_start_matches('-').to_string()
+            };
+            format!("{} {input} {dst}", r.pick(&["msl", "msr"]))
+        }
         4 => {
             let lit = match r.below(4) {
                 0 => format!("f\"{}\"", (r.below(2000) as f32 - 1000.0) / 8.0),

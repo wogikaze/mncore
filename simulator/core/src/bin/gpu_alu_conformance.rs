@@ -398,7 +398,16 @@ fn build(b: &mut Builder) {
             format!("{op} $llt $l{}{}v", mem_char(mem), slot),
         );
     }
+    // msl/msr take no precision and move one long word: a fixed input is one 64-bit value.
+    for op in ["msl", "msr"] {
+        for (i, fixed) in FIXED.iter().enumerate() {
+            let mem = i % 2;
+            let slot = b.alloc(mem, 4);
+            b.line("operand/fixed-msl", format!("{op} {fixed} $l{}{}v", mem_char(mem), slot));
+        }
+    }
     b.configs.insert("operand/fixed".into());
+    b.configs.insert("operand/fixed-msl".into());
     b.configs.insert("operand/t".into());
     let r0 = b.alloc(0, 16);
     let r1 = b.alloc(1, 16);

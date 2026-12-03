@@ -1293,6 +1293,7 @@ impl Machine {
             let fwd_error = &self.fwd_error;
             let src = &e.srcs[0];
             let msl = name == AluOp::Msl;
+            let prec = msl_input_prec(prec);
             bus.par_chunks_mut(4)
                 .zip(flags.par_chunks_mut(4))
                 .enumerate()
@@ -1329,11 +1330,12 @@ impl Machine {
             });
         }
         let n = name.inputs();
+        let in_prec = if matches!(name, AluOp::Msl | AluOp::Msr) { msl_input_prec(prec) } else { prec };
         let mut ins: Vec<Vec<[Bus; 4]>> = vec![vec![[[0; 4]; 4]; n_pes]; n];
         for (i, op) in e.srcs.iter().enumerate().take(n) {
             for pe in 0..n_pes {
                 for c in 0..4 {
-                    ins[i][pe][c] = self.read_alu_input(pe, op, prec, c)?;
+                    ins[i][pe][c] = self.read_alu_input(pe, op, in_prec, c)?;
                 }
             }
         }
@@ -1841,6 +1843,13 @@ fn apply_flush(bus: Bus, f: u8, ll: bool) -> Bus {
         }
     }
     out
+}
+
+/// Precision in which `msl`/`msr` (which take none) read their input: they move one long
+/// word, so a fixed operand (`$peid`, `$msb1`, ...) is one 64-bit value (measured against the
+/// official emulator, `alu-msl-fixed-operand`, `alu-msr-fixed-operand`).
+fn msl_input_prec(prec: Option<Prec>) -> Option<Prec> {
+    prec.or(Some(Prec::L))
 }
 
 fn prec_bits(prec: Option<Prec>) -> u32 {

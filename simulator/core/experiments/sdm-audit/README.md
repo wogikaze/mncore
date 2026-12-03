@@ -69,3 +69,9 @@ simulator/core/experiments/sdm-audit/run.sh
 
 `gpu_l1l2.vsm`（`gpu_l1l2.py` で生成）は、直した L1BM/L2BM の挙動をまとめた GPU バックエンドの
 回帰用プログラムで、`gpu_run_program` に渡す（`simulator/core/docs/gpu-backend.md`）。
+
+監査の後、上の再現 VSM の規則を詰めるために足したもの（どれも dump を記録している）:
+
+| ファイル | 内容 |
+|---|---|
+| `alu-msr-fixed-operand` | `msl`/`msr` に `$msb1`・`$subpeid`・`$l1bid`（どれも1つの 64 bit 値） |

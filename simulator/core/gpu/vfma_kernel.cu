@@ -1149,7 +1149,10 @@ __device__ __forceinline__ void alu_compute(
         int ape = pe;
         if (d.op == AOP_MSL) ape = (pe & ~3) | ((pe + 3) & 3);
         if (d.op == AOP_MSR) ape = (pe & ~3) | ((pe + 1) & 3);
-        alu_read_src(d.a, ape, c, lm0, lm1, grf0, grf1, mauf, aluf, t, mreadf, lbf, bar0, bar1, bits, abus);
+        // msl/msr take no precision and move one long word: a fixed input is one 64-bit
+        // value (machine.rs msl_input_prec).
+        alu_read_src(d.a, ape, c, lm0, lm1, grf0, grf1, mauf, aluf, t, mreadf, lbf, bar0, bar1,
+                     cross ? 64 : bits, abus);
         if (two) {
             alu_read_src(d.b, pe, c, lm0, lm1, grf0, grf1, mauf, aluf, t, mreadf, lbf, bar0, bar1, bits, bbus);
         }

@@ -1,0 +1,7 @@
+msl $msb1 $ln0v
+msr $subpeid $ln8v
+msl $l1bid $ln16v
+nop/2
+d get $ln0n0c0b1m0p1 4
+d get $ln8n0c0b0m0p1 4
+d get $ln16n0c0b1m0p1 4

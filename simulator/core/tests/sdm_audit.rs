@@ -120,6 +120,8 @@ fn debug_set_payload_forms() {
 
 const FIXED: &[&str] = &[
     "alu-input-r-no-normalize",
+    "alu-msl-fixed-operand",
+    "alu-msr-fixed-operand",
     "dbg-dset-lsh-payload",
     "dbg-dset-odd-long-address",
     "dbg-imm-float-clamp",
