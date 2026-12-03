@@ -1349,8 +1349,8 @@ pub fn mv_line_from_mv(mv: &Mv) -> Option<MvLine> {
             nd: 0,
         });
     }
-    if mv.nd == Some(0) {
-        // CPU `mv.rs` rejects nd0 as an undefined DAR reuse count.
+    if mv.size == 0 {
+        // The emulator stops with "nw should be larger than 0"; the CPU reports it too.
         return None;
     }
     let (src_op, dst_op) = (mv.src?, mv.dst?);

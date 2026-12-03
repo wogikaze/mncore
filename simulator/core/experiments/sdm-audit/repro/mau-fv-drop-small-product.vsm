@@ -1,0 +1,6 @@
+d set $lr0n0c0b0m0p0 1 3280000000000000
+d set $lm0n0c0b0m0p0 1 3F80200000000000
+fvaddr $lr0 $lm0 $n0
+nop
+nop
+d get $ln0n0c0b0m0p0 1

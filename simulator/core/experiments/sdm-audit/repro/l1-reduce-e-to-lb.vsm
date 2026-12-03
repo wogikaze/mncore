@@ -1,0 +1,4 @@
+d set $lr0n0c0b0m0p0 1 3e003f0040004080
+l1bmrffadd $lr0e $lb0
+nop/3
+d get $lb0n0c0b0 16

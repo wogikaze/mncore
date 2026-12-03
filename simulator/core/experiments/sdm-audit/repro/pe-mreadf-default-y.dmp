@@ -1,0 +1,8 @@
+DEBUG-GREG1(n0c0b0m0p0,64):(f:2, i:{{0x4000,0x0},{0x0,0x0}}, v:0x4000000000000000) #d get $ls64n0c0b0m0p0 8
+DEBUG-GREG1(n0c0b0m0p0,66):(f:0, i:{{0x0,0x0},{0x0,0x0}}, v:0x0) #d get $ls64n0c0b0m0p0 8
+DEBUG-GREG1(n0c0b0m0p0,68):(f:2, i:{{0x4000,0x0},{0x0,0x0}}, v:0x4000000000000000) #d get $ls64n0c0b0m0p0 8
+DEBUG-GREG1(n0c0b0m0p0,70):(f:0, i:{{0x0,0x0},{0x0,0x0}}, v:0x0) #d get $ls64n0c0b0m0p0 8
+DEBUG-GREG1(n0c0b0m0p0,72):(f:2, i:{{0x4000,0x0},{0x0,0x0}}, v:0x4000000000000000) #d get $ls64n0c0b0m0p0 8
+DEBUG-GREG1(n0c0b0m0p0,74):(f:0, i:{{0x0,0x0},{0x0,0x0}}, v:0x0) #d get $ls64n0c0b0m0p0 8
+DEBUG-GREG1(n0c0b0m0p0,76):(f:2, i:{{0x4000,0x0},{0x0,0x0}}, v:0x4000000000000000) #d get $ls64n0c0b0m0p0 8
+DEBUG-GREG1(n0c0b0m0p0,78):(f:0, i:{{0x0,0x0},{0x0,0x0}}, v:0x0) #d get $ls64n0c0b0m0p0 8

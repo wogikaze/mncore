@@ -463,7 +463,6 @@ fn section_mv_basic() -> Section {
     s.push(format!("mvp/n128 $p{pa}@0 $d{da}@1"));
     s.push(format!("mvp/n128i01 $d{da}@2 $p{pa2}@3"));
     s.push(format!("mvp/n128p3 $p{pa2}@1 $d{da}@2"));
-    s.push(format!("mvp/n0 $p{pa}@0 $d{da}@1"));
     s.push(format!("mvp/n128 $p{pa2}@0 $lc{ca0}@2.1"));
     s.push(format!("mvp/n128 $lc{ca1}@2.0 $p{pa}@1"));
     s.push(format!("mvp/n128 $d{da}@0 $lc{ca0}@3.1"));
@@ -526,7 +525,7 @@ fn section_mv_indirect(dar: Vec<u32>) -> Section {
     let pa2 = a.pdm(1024, 64);
     let ca = a.l2(1024, 64);
     // M values are DAR entries whose contents are small (see `small_dar`).
-    for (m, nd) in [(0u32, Some(1u32)), (5, Some(2)), (17, Some(3)), (33, Some(4)), (7, None), (100, None)] {
+    for (m, nd) in [(0u32, Some(1u32)), (5, Some(2)), (17, Some(3)), (33, Some(4)), (7, None), (100, None), (60, Some(0))] {
         let suffix = nd.map(|n| format!("nd{n}")).unwrap_or_default();
         let prefix = if suffix.is_empty() { "/n64".to_string() } else { format!("/n64{suffix}") };
         s.push(format!("mvp{prefix} $p{pa}@0 $di{m}@1"));

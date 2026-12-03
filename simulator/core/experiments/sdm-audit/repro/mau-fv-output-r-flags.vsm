@@ -1,0 +1,5 @@
+d set $lm0n0c0b0m0p0 1 3F800000BF800000
+fvpassar $lm0 $ls0 $omr1
+nop
+d get $omr1n0c0b0m0p0 1
+d get $ls0n0c0b0m0p0 1

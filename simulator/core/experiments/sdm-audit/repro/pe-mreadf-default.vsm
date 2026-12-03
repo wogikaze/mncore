@@ -1,0 +1,8 @@
+d set $lr32n0c0b0m0p0 4 3F8000003F8000003F8000003F8000003F8000003F8000003F8000003F800000
+fmwrite $lr32v $ly0
+nop/2
+fmread $lx0 $lr0v
+lpassa $lr32v $ls0v
+spassa $mreadf $lls64v
+nop/2
+d get $ls64n0c0b0m0p0 8

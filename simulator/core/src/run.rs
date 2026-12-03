@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use crate::machine::{check_pe_access, ExecError, Machine, MaskState, MemRead, MemWrite};
-use crate::mv::{DRAM_LONGS, GROUPS};
+use crate::machine::{GRF_WORDS, LM_WORDS};
+use crate::mv::{MvKind, DRAM_LONGS, GROUPS};
 use crate::topology::{fits, Topology};
 use crate::vsm::{DebugLoc, Line, MemKind};
 
@@ -117,6 +118,10 @@ impl Sim {
                     self.off.dram[*group as usize].set(a, *v);
                 }
             }
+            Line::Mv(mv) if mv.kind != MvKind::Nop && mv.size == 0 => {
+                // The assembler accepts `/n0`; the emulator stops when it runs the instruction.
+                return Err(ExecError::Runtime(format!("`{}`: nw should be larger than 0", mv.text)));
+            }
             Line::Mv(mv) => self.off.exec(&mut self.m.blocks, mv)?,
         }
         Ok(())
@@ -180,6 +185,10 @@ impl Sim {
             match loc.mem {
                 MemKind::T => {
                     // `$lt`/`$t` sets the MSB long word of cycle i; `$llt` sets both long words.
+                    // Unlike `d get`, more than four cycles is an error.
+                    if count > 4 {
+                        return Err(ExecError::Runtime(format!("d set of {count} T register cycles (at most 4)")));
+                    }
                     let per = if loc.wl == 4 { 2 } else { 1 };
                     for i in 0..count as usize {
                         for k in 0..per {
@@ -202,22 +211,36 @@ impl Sim {
                             1 => payload.iter().take(count as usize).map(|v| (v >> 32) as u32).collect(),
                             _ => payload.iter().take(count as usize).flat_map(|v| [(v >> 32) as u32, *v as u32]).collect(),
                         };
-                        t.pe(pe, 0, name, true, Some(loc.addr), &words);
+                        let addr = if loc.wl == 1 { loc.addr } else { loc.addr & !1 };
+                        t.pe(pe, 0, name, true, Some(addr), &words);
                     }
+                    // The emulator aborts on a word address past the end instead of wrapping.
+                    let full = pe_mem_words(loc.mem);
+                    let check = |a: usize| -> Result<(), ExecError> {
+                        if a >= full {
+                            return Err(ExecError::Runtime(format!(
+                                "d set {:?} word address {a} is out of range ({full} words)",
+                                loc.mem
+                            )));
+                        }
+                        check_pe_access(&topo, loc.mem, pe, a, 1)
+                    };
                     match loc.wl {
                         1 => {
                             for i in 0..count as usize {
                                 let a = loc.addr as usize + i;
-                                check_pe_access(&topo, loc.mem, pe, a, 1)?;
+                                check(a)?;
                                 self.m.mem.poke(loc.mem, pe, a, (payload[i] >> 32) as u32);
                             }
                         }
                         2 => {
+                            // A long word access rounds an odd word address down to even.
+                            let base = loc.addr as usize & !1;
                             for i in 0..count as usize {
-                                let a = loc.addr as usize + 2 * i;
-                                check_pe_access(&topo, loc.mem, pe, a, 1)?;
+                                let a = base + 2 * i;
+                                check(a)?;
                                 self.m.mem.poke(loc.mem, pe, a, (payload[i] >> 32) as u32);
-                                check_pe_access(&topo, loc.mem, pe, a + 1, 1)?;
+                                check(a + 1)?;
                                 self.m.mem.poke(loc.mem, pe, a + 1, payload[i] as u32);
                             }
                         }
@@ -307,17 +330,46 @@ impl Sim {
             if loc.wl != 2 {
                 return Err(ExecError::Unsupported("d get with word or two long word access".into()));
             }
+            // The value comes from the address rounded down to even, but the dump is labeled
+            // with the address as written.
+            let base = loc.addr as usize & !1;
             for i in 0..count as usize {
-                let a = loc.addr as usize + 2 * i;
-                check_pe_access(&topo, loc.mem, pe, a, 1)?;
-                check_pe_access(&topo, loc.mem, pe, a + 1, 1)?;
-                let v = ((self.m.mem.peek(loc.mem, pe, a) as u64) << 32)
-                    | self.m.mem.peek(loc.mem, pe, a + 1) as u64;
-                self.dump.insert((name.into(), pname.clone(), a as u32), v);
+                let (mem, a) = past_end(loc.mem, base + 2 * i);
+                let v = match mem {
+                    Some(mem) => {
+                        check_pe_access(&topo, mem, pe, a, 2)?;
+                        ((self.m.mem.peek(mem, pe, a) as u64) << 32) | self.m.mem.peek(mem, pe, a + 1) as u64
+                    }
+                    None => 0,
+                };
+                self.dump.insert((name.into(), pname.clone(), loc.addr + 2 * i as u32), v);
             }
         }
         Ok(())
     }
+}
+
+/// Size in words of LM0/LM1 or GRF0/GRF1 on the full chip.
+fn pe_mem_words(mem: MemKind) -> usize {
+    match mem {
+        MemKind::Lm0 | MemKind::Lm1 => LM_WORDS,
+        _ => GRF_WORDS,
+    }
+}
+
+/// Where `d get` of a PE memory reads word address `a`. The emulator does not check the
+/// address: past the end of a memory it reads on into the next one of the same PE in the order
+/// LM0, LM1, GRF0, GRF1, and past GRF1 it prints 0 (`None`).
+fn past_end(mem: MemKind, mut a: usize) -> (Option<MemKind>, usize) {
+    const CHAIN: [MemKind; 4] = [MemKind::Lm0, MemKind::Lm1, MemKind::Grf0, MemKind::Grf1];
+    let start = CHAIN.iter().position(|&m| m == mem).expect("PE word memory");
+    for &m in &CHAIN[start..] {
+        if a < pe_mem_words(m) {
+            return (Some(m), a);
+        }
+        a -= pe_mem_words(m);
+    }
+    (None, 0)
 }
 
 /// E_RANGE of a PDM or DRAM address in a debug or DRAM initialization statement.

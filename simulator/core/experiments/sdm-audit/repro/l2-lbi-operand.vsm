@@ -1,0 +1,4 @@
+d set $lb0n0c0b0 1 1111111111111111
+l2bmb $lc0 $lbi
+nop/2
+d get $lb0n0c0b0 2

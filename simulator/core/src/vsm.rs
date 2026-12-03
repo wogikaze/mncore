@@ -310,6 +310,10 @@ pub fn parse(src: &str) -> Result<Vec<(usize, Line)>, ParseError> {
         if text.is_empty() {
             continue;
         }
+        // `quit` (SDM 3.4.2): the assembler drops this line and everything after it.
+        if text.split(|c: char| c.is_whitespace() || c == ';').next() == Some("quit") {
+            break;
+        }
         let mut line = parse_line(text).map_err(|msg| ParseError { line: lineno, msg })?;
         // Keep the comment of `d get` lines: testcases put the expected values there.
         if let Line::DebugGet { comment, .. } = &mut line {
@@ -463,13 +467,14 @@ fn parse_debug(rest: &str, text: &str) -> Result<Line, String> {
     let count: u32 = it.next().ok_or("missing count")?.parse().map_err(|_| "bad count")?;
     match cmd {
         "set" => {
-            let hex: String = it.collect::<Vec<_>>().concat();
-            if hex.len() % 16 != 0 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Err("d set payload must be 16-digit hex long words".into());
+            // The assembler reads only the first token; anything after it is ignored.
+            let payload = parse_payload(it.next().unwrap_or(""))?;
+            // Long words per access unit (SDM table 3.3): two for `$ll*`, one otherwise.
+            let per = if loc.wl == 4 { 2 } else { 1 };
+            let need = count as usize * per;
+            if payload.len() != need {
+                return Err(format!("d set payload has {} long words, but {count} units need {need}", payload.len()));
             }
-            let payload = (0..hex.len() / 16)
-                .map(|i| u64::from_str_radix(&hex[i * 16..i * 16 + 16], 16).unwrap())
-                .collect();
             Ok(Line::DebugSet { loc, count, payload })
         }
         _ if cmd.starts_with("get") => {
@@ -479,6 +484,66 @@ fn parse_debug(rest: &str, text: &str) -> Result<Line, String> {
         }
         _ => Err(format!("unknown debug statement `{cmd}`")),
     }
+}
+
+/// Parses a `d set` payload into long words (SDM table 3.4).
+///
+/// Either 16-digit hex long words written back to back, or a run of the sugared forms
+/// `l<hex>`, `s<hex>_<hex>` and `h<hex>_<hex>_<hex>_<hex>`, which may be mixed with each other
+/// but not with the plain form. Like the official assembler, each number of a sugared form takes
+/// 1 to 17 hex digits and is truncated to its long word, word or half word.
+fn parse_payload(p: &str) -> Result<Vec<u64>, String> {
+    if p.is_empty() {
+        return Err("empty d set payload".into());
+    }
+    if !p.starts_with(['l', 's', 'h']) {
+        if !p.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!("invalid letter in d set payload `{p}`"));
+        }
+        if p.len() % 16 != 0 {
+            return Err(format!("d set payload `{p}` is not a whole number of 16-digit long words"));
+        }
+        return Ok((0..p.len() / 16).map(|i| u64::from_str_radix(&p[i * 16..i * 16 + 16], 16).unwrap()).collect());
+    }
+    let b = p.as_bytes();
+    let mut i = 0;
+    let mut out = Vec::new();
+    while i < b.len() {
+        let (parts, bits) = match b[i] {
+            b'l' => (1, 64),
+            b's' => (2, 32),
+            b'h' => (4, 16),
+            _ => return Err(format!("unexpected letter in d set payload `{p}`")),
+        };
+        i += 1;
+        let mut long = 0u64;
+        for k in 0..parts {
+            if k > 0 {
+                if b.get(i) != Some(&b'_') {
+                    return Err(format!("unexpected end of d set payload `{p}`"));
+                }
+                i += 1;
+            }
+            let start = i;
+            let mut v = 0u64;
+            while let Some(d) = b.get(i).and_then(|c| (*c as char).to_digit(16)) {
+                v = (v << 4) | d as u64;
+                i += 1;
+            }
+            match i - start {
+                0 => return Err(format!("misplaced `_` or unexpected end of d set payload `{p}`")),
+                n if n > 17 => return Err(format!("a number in d set payload `{p}` overflows")),
+                _ => {}
+            }
+            let mask = if bits == 64 { u64::MAX } else { (1u64 << bits) - 1 };
+            long = (long << (bits % 64)) | (v & mask);
+        }
+        if b.get(i) == Some(&b'_') {
+            return Err(format!("misplaced `_` in d set payload `{p}`"));
+        }
+        out.push(long);
+    }
+    Ok(out)
 }
 
 fn parse_dram_set(rest: &str) -> Result<Line, String> {
@@ -1124,6 +1189,31 @@ mod tests {
         assert_eq!(parse_imm(r#"i"-1""#).unwrap(), 0xffff_ffff);
         assert_eq!(parse_imm(r#"us"0x8000""#).unwrap(), 0x8000_8000);
         assert!(parse_imm(r#"s"0x8000""#).is_err());
+        // Measured on the official assembler (docs/dataflow-viz/NUMERICS.md).
+        let half = |s: &str| parse_imm(&format!("h\"{s}\"")).unwrap() & 0xffff;
+        for (s, h) in [
+            ("1e10", 0x7e54), ("-1e10", 0xfe54), ("65504", 0x5e00), ("1e-12", 0x0033), ("2.9e-11", 0x01fc),
+            ("1e-40", 0x002e), ("-0", 0x8000), ("inf", 0x7e00), ("nan", 0x7f00), ("-nan", 0xff00),
+            ("1.0009765625", 0x3e00), ("1.0029296875", 0x3e02),
+        ] {
+            assert_eq!(half(s), h, "h\"{s}\"");
+        }
+        let single = |s: &str| parse_imm(&format!("f\"{s}\"")).unwrap();
+        for (s, f) in [
+            ("1e-40", 0x000b_6100), ("-1e-40", 0x800b_6100), ("1.1754942e-38", 0x007f_fffe),
+            ("1.4e-45", 0), ("-nan", 0xffc0_0000), ("-Infinity", 0xff80_0000), ("1e40", 0x7f80_0000),
+        ] {
+            assert_eq!(single(s), f, "f\"{s}\"");
+        }
+    }
+
+    #[test]
+    fn quit_ends_the_program() {
+        let lines = parse("imm i\"1\" $lr0\n  quit  # rest\nimm i\"2\" $lr0\nnot an instruction").unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(parse("quit foo\nbad").unwrap().len(), 0);
+        assert!(parse("quitx").is_err());
+        assert_eq!(parse("imm i\"1\" $lr0 ! comment").unwrap().len(), 1);
     }
 
     #[test]

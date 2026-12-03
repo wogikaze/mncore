@@ -1,0 +1,6 @@
+d set $lm0n0c0b0m0p0 1 C6FA3FE000000000
+d set $ln0n0c0b0m0p0 1 3E08167BBDA0894E
+fvmul $m0e $ln0 $ls0
+dvmulu $m0e $ln0 $ls2
+nop
+d get $ls0n0c0b0m0p0 2

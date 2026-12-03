@@ -1,0 +1,4 @@
+d set $lr0n0c0b0m0p0 2 80000000304510013F8000004F851001
+hpassa $llr0r $lln0
+nop/2
+d get $ln0n0c0b0m0p0 2

@@ -1,0 +1,8 @@
+DEBUG-GREG1(n0c0b0m0p0,0):(f:5.72158e+14, i:{{0x4300,0x4300},{0x0,0x0}}, v:0x4300430000000000) #d get $ls0n0c0b0m0p0 4
+DEBUG-GREG1(n0c0b0m0p0,2):(f:-5.89751e+14, i:{{0xC300,0xC300},{0x0,0x0}}, v:0xC300C30000000000) #d get $ls0n0c0b0m0p0 4
+DEBUG-GREG1(n0c0b0m0p0,4):(f:5.72158e+14, i:{{0x4300,0x4300},{0x0,0x0}}, v:0x4300430000000000) #d get $ls0n0c0b0m0p0 4
+DEBUG-GREG1(n0c0b0m0p0,6):(f:-5.89751e+14, i:{{0xC300,0xC300},{0x0,0x0}}, v:0xC300C30000000000) #d get $ls0n0c0b0m0p0 4
+DEBUG-OMR(n0c0b0m0p0,1):Mask{12} #d get $omr1n0c0b0m0p0 1
+DEBUG-OMR(n0c0b0m0p0,1):Mask{0} #d get $omr1n0c0b0m0p0 1
+DEBUG-OMR(n0c0b0m0p0,1):Mask{12} #d get $omr1n0c0b0m0p0 1
+DEBUG-OMR(n0c0b0m0p0,1):Mask{0} #d get $omr1n0c0b0m0p0 1

@@ -1,0 +1,5 @@
+DEBUG-OMR(n0c0b0m0p0,1):Mask{8} #d get $omr1n0c0b0m0p0 1
+DEBUG-OMR(n0c0b0m0p0,1):Mask{8} #d get $omr1n0c0b0m0p0 1
+DEBUG-OMR(n0c0b0m0p0,1):Mask{8} #d get $omr1n0c0b0m0p0 1
+DEBUG-OMR(n0c0b0m0p0,1):Mask{8} #d get $omr1n0c0b0m0p0 1
+DEBUG-GREG1(n0c0b0m0p0,0):(f:4.87262e-10, i:{{0x3E00,0xBE00},{0x0,0x0}}, v:0x3E00BE0000000000) #d get $ls0n0c0b0m0p0 1

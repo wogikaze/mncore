@@ -1,0 +1,6 @@
+DEBUG-LM0(n0c0b0m0p0,0):(f:1.80108e-226, i:{{0x1111,0x1111},{0x2222,0x2222}}, v:0x1111111122222222) #d get $lm0n0c0b0m0p0 2
+DEBUG-LM0(n0c0b0m0p0,2):(f:0, i:{{0x0,0x0},{0x0,0x0}}, v:0x0) #d get $lm0n0c0b0m0p0 2
+DEBUG-GREG0(n0c0b0m0p0,4):(f:4.66726e-62, i:{{0x3333,0x3333},{0x4444,0x4444}}, v:0x3333333344444444) #d get $lr4n0c0b0m0p0 3
+DEBUG-GREG0(n0c0b0m0p0,6):(f:1.19453e+103, i:{{0x5555,0x5555},{0x6666,0x6666}}, v:0x5555555566666666) #d get $lr4n0c0b0m0p0 3
+DEBUG-GREG0(n0c0b0m0p0,8):(f:0, i:{{0x0,0x0},{0x0,0x0}}, v:0x0) #d get $lr4n0c0b0m0p0 3
+DEBUG-GREG0(n0c0b0m0p0,5):(f:4.66726e-62, i:{{0x3333,0x3333},{0x4444,0x4444}}, v:0x3333333344444444) #d get $lr5n0c0b0m0p0 1

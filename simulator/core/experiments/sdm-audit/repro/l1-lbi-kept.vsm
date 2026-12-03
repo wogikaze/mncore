@@ -1,0 +1,6 @@
+d set $lr0n0c0b0m2p0 1 1111111111111111
+l1bmm@2 $lr0v $lb0
+l2bmb $lc0 $lb64
+l1bmm $lbi $lm0v
+nop/3
+d get $lm0n0c0b0m5p0 2

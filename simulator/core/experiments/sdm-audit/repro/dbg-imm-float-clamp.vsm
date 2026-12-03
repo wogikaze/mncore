@@ -1,0 +1,68 @@
+imm f"nan" $lr0
+d get $lr0n0c0b0m0p0 1 # f"nan"
+imm f"-nan" $lr2
+d get $lr2n0c0b0m0p0 1 # f"-nan"
+imm f"NaN" $lr4
+d get $lr4n0c0b0m0p0 1 # f"NaN"
+imm f"inf" $lr6
+d get $lr6n0c0b0m0p0 1 # f"inf"
+imm f"-Infinity" $lr8
+d get $lr8n0c0b0m0p0 1 # f"-Infinity"
+imm f"1e40" $lr10
+d get $lr10n0c0b0m0p0 1 # f"1e40"
+imm f"1e-46" $lr12
+d get $lr12n0c0b0m0p0 1 # f"1e-46"
+imm f"1.4e-45" $lr14
+d get $lr14n0c0b0m0p0 1 # f"1.4e-45"
+imm f".5" $lr16
+d get $lr16n0c0b0m0p0 1 # f".5"
+imm f"5." $lr18
+d get $lr18n0c0b0m0p0 1 # f"5."
+imm f"+1" $lr20
+d get $lr20n0c0b0m0p0 1 # f"+1"
+imm f"-0" $lr22
+d get $lr22n0c0b0m0p0 1 # f"-0"
+imm f"3.4028236e38" $lr24
+d get $lr24n0c0b0m0p0 1 # f"3.4028236e38"
+imm h"1.5" $lr26
+d get $lr26n0c0b0m0p0 1 # h"1.5"
+imm h"1.0009765625" $lr28
+d get $lr28n0c0b0m0p0 1 # h"1.0009765625"
+imm h"1.0029296875" $lr30
+d get $lr30n0c0b0m0p0 1 # h"1.0029296875"
+imm h"1e10" $lr32
+d get $lr32n0c0b0m0p0 1 # h"1e10"
+imm h"1e-20" $lr34
+d get $lr34n0c0b0m0p0 1 # h"1e-20"
+imm h"nan" $lr36
+d get $lr36n0c0b0m0p0 1 # h"nan"
+imm h"inf" $lr38
+d get $lr38n0c0b0m0p0 1 # h"inf"
+imm h"-0" $lr40
+d get $lr40n0c0b0m0p0 1 # h"-0"
+imm h"65504" $lr42
+d get $lr42n0c0b0m0p0 1 # h"65504"
+imm h"4.2e9" $lr44
+d get $lr44n0c0b0m0p0 1 # h"4.2e9"
+imm h"1e-12" $lr46
+d get $lr46n0c0b0m0p0 1 # h"1e-12"
+imm i"+5" $lr48
+d get $lr48n0c0b0m0p0 1 # i"+5"
+imm i"0b101" $lr50
+d get $lr50n0c0b0m0p0 1 # i"0b101"
+imm i"0x1F" $lr52
+d get $lr52n0c0b0m0p0 1 # i"0x1F"
+imm i"-0x80000000" $lr54
+d get $lr54n0c0b0m0p0 1 # i"-0x80000000"
+imm ui"4294967295" $lr56
+d get $lr56n0c0b0m0p0 1 # ui"4294967295"
+imm s"-32768" $lr58
+d get $lr58n0c0b0m0p0 1 # s"-32768"
+imm s"0x7fff" $lr60
+d get $lr60n0c0b0m0p0 1 # s"0x7fff"
+imm s"+0x7fff" $lr62
+d get $lr62n0c0b0m0p0 1 # s"+0x7fff"
+imm us"65535" $lr64
+d get $lr64n0c0b0m0p0 1 # us"65535"
+imm s"-0x8000" $lr66
+d get $lr66n0c0b0m0p0 1 # s"-0x8000"

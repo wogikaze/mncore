@@ -79,7 +79,7 @@ pub fn parse_dump(dump: &str) -> HashMap<DumpKey, u64> {
         let Some((pe, addr)) = loc.split_once(',') else { continue };
         let Ok(addr) = addr.parse::<u32>() else { continue };
         let rest = rest.trim_start_matches(':');
-        let val = if let Some(m) = rest.strip_prefix("Mask{") {
+        if let Some(m) = rest.strip_prefix("Mask{") {
             let n: String = m.chars().take_while(|c| c.is_ascii_digit()).collect();
             let Ok(v) = n.parse::<u64>() else { continue };
             let k = omr_seen.entry((pe.to_string(), addr)).or_insert(0);
@@ -87,25 +87,41 @@ pub fn parse_dump(dump: &str) -> HashMap<DumpKey, u64> {
             *k += 1;
             out.insert((mem.to_string(), pe.to_string(), addr * 4 + cycle), v);
             continue;
-        } else if rest.matches("v:0x").count() > 1 {
+        }
+        // Untyped lines give each long word as `v:0x…`. Typed lines (`d getf` and so on) give
+        // it as a list of its words or half words, `(0x3fc00000, 0x40000000)`, which joined
+        // make the long word.
+        let longs: Vec<u64> = if rest.contains("v:0x") {
+            rest.split("v:0x")
+                .skip(1)
+                .filter_map(|v| {
+                    let hex: String = v.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+                    u64::from_str_radix(&hex, 16).ok()
+                })
+                .collect()
+        } else {
+            rest.split("(0x")
+                .skip(1)
+                .filter_map(|v| {
+                    let list = v.split(')').next()?;
+                    let hex: String = list.split(", 0x").collect();
+                    if hex.is_empty() || hex.len() > 16 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                        return None;
+                    }
+                    u64::from_str_radix(&hex, 16).ok()
+                })
+                .collect()
+        };
+        if longs.len() > 1 {
             // Two long word access prints both long words on one line. For T the address is
             // the cycle, so the long words are numbered 2 * cycle and 2 * cycle + 1.
-            for (k, v) in rest.split("v:0x").skip(1).enumerate() {
-                let hex: String = v.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
-                let Ok(val) = u64::from_str_radix(&hex, 16) else { continue };
+            for (k, val) in longs.into_iter().enumerate() {
                 let a = if mem == "TREG" { addr * 2 + k as u32 } else { addr + 2 * k as u32 };
                 out.insert((mem.to_string(), pe.to_string(), a), val);
             }
             continue;
-        } else if let Some(v) = rest.split("v:0x").nth(1) {
-            v
-        } else if let Some(v) = rest.split("(0x").nth(1) {
-            v
-        } else {
-            continue;
-        };
-        let hex: String = val.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
-        let Ok(val) = u64::from_str_radix(&hex, 16) else { continue };
+        }
+        let Some(&val) = longs.first() else { continue };
         out.insert((mem.to_string(), pe.to_string(), addr), val);
     }
     out

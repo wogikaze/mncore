@@ -1,0 +1,5 @@
+d set $lm0n0c0b0m0p0 2 3E003E013E023E033E043E053E063E07
+hmwrite $llm0 $llx1
+hmread $llx0 $lln0v
+nop
+d get $ln0n0c0b0m0p0 8

@@ -1,0 +1,8 @@
+d set $lm0n0c0b0m0p0 2 h1_2_3_4h5_6_7_8
+d set $lm4n0c0b0m0p0 2 laabblccdd
+d set $lm8n0c0b0m0p0 2 l4321hf_e_d_c
+d get $lm0n0c0b0m0p0 6
+d set $lr0n0c0b0m0p0 2 s1_2s3_4
+d get $lr2n0c0b0m0p0 1
+d set $m0n0c0b0m0p0 2 h1_2_3_4h5_6_7_8
+d get $lm0n0c0b0m0p0 2

@@ -270,7 +270,7 @@ impl OffChip {
     /// mode. Chunk `i` uses DAR entry
     /// `(M + i / N) % 1024` and the long-word address `16 * (DAR[entry] + i % N)`.
     /// Without `nd`, `N` is infinite: every chunk uses `DAR[M]` and the offset `i`,
-    /// so the address is `16 * (DAR[M] + i)`. SDM 3.5.6 reads as `DAR[M + i]`, but
+    /// so the address is `16 * (DAR[M] + i)`; `nd0` is the same. SDM 3.5.6 reads as `DAR[M + i]`, but
     /// the official emulator keeps entry `M` (measured with `mvp`, `mvb` and DAR
     /// entries far apart). The measured official emulator uses 16 long words per address word
     /// (the SDM text's "6 long words" is inconsistent with its own example and
@@ -278,13 +278,11 @@ impl OffChip {
     pub fn exec(&mut self, b: &mut Blocks, mv: &Mv) -> Result<(), ExecError> {
         let (Some(src), Some(dst)) = (mv.src, mv.dst) else { return Ok(()) };
         let unsupported = || ExecError::Unsupported(format!("MV instruction `{}`", mv.text));
-        if mv.nd == Some(0) {
-            return Err(ExecError::Unsupported(format!("nd0 in `{}`", mv.text)));
-        }
         // Reads are done before writes, so overlapping source and destination behave like a copy.
         let mut writes: Vec<(Loc, u64)> = Vec::new();
         let n = mv.size / 64;
-        let nd = mv.nd.map(|n| n as u64);
+        // nd0 is accepted and behaves like no nd (measured on both emulator versions).
+        let nd = mv.nd.filter(|&n| n != 0).map(|n| n as u64);
         let groups = |o: MvOperand| -> Vec<usize> {
             let g = match o {
                 MvOperand::Pdm { group, .. } | MvOperand::Dram { group, .. } | MvOperand::L2bm { group, .. } => group,

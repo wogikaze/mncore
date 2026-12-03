@@ -1,0 +1,7 @@
+d set $lm0n0c0b0m0p0 1 8000000080000000
+dmwrite $m0e $lx0
+fmwrite $m1e $ly0
+dmread $lx0 $ln0v
+fmread $ly0 $ln8v
+nop
+d get $ln0n0c0b0m0p0 2
