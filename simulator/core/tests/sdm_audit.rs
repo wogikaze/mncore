@@ -119,12 +119,29 @@ fn debug_set_payload_forms() {
 }
 
 const FIXED: &[&str] = &[
+    "alu-input-r-no-normalize",
     "dbg-dset-lsh-payload",
     "dbg-dset-odd-long-address",
     "dbg-imm-float-clamp",
     "dbg-imm-half-clamp",
     "dbg-quit",
     "l2-dars-consecutive-nop",
+    "mau-dv-drop-small-product",
+    "mau-fm-output-r",
+    "mau-fv-drop-single-output",
+    "mau-fv-drop-small-product",
+    "mau-fv-output-r-flags",
+    "mau-hm-ext-low-common",
+    "mau-hmfmar-drop-product",
+    "mau-hmmul-x-r-no-normalize",
+    "mau-hmwrite-llr",
+    "mau-hmwrite-odd-row",
+    "mau-hmwrite-row-9",
+    "mau-hv-adder-grid",
+    "mau-input-e-product",
+    "mau-matrix-drop-product",
+    "mau-mwrite-e-signed-zero",
+    "mau-mwrite-r-no-normalize",
     "mv-indirect-nd0",
     "mv-indirect-no-nd",
 ];
@@ -133,4 +150,16 @@ const FIXED: &[&str] = &[
 fn audit_reproducers_match_emulator() {
     let bad: Vec<String> = FIXED.iter().flat_map(|n| mismatches(n).into_iter().take(4)).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The emulator stops on `gmmul` with an extended x when the result is written (it records no
+/// dump), and runs on when the result goes to `$nowrite`.
+#[test]
+fn gmmul_with_extended_x_fails_when_used() {
+    let src = std::fs::read_to_string(repro_dir().join("mau-gm-input-e-error.vsm")).unwrap();
+    let err = sim_error(&src).expect("gmmul with e must fail");
+    assert!(err.starts_with("run") && err.contains("EXTA=1 and dmode=pseudo_single_word"), "{err}");
+    let discarded = src.replace("gmmul $lx $r0ve $ln72v", "gmmul $lx $r0ve $nowrite");
+    assert_ne!(discarded, src);
+    assert_eq!(sim_error(&discarded), None, "a discarded result must not fail");
 }

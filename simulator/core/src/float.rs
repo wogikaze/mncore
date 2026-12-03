@@ -402,7 +402,7 @@ pub struct DotGrid {
     pub at: i32,
     /// The dot product is dropped (taken as zero) when the leading bit of a finite c is at
     /// 2^drop or above.
-    pub drop: Option<i32>,
+    pub drop: i32,
 }
 
 /// Exact dot product of block-float vectors (SDM 4.5), as a value to be added to c and rounded.
@@ -504,15 +504,16 @@ pub fn bf_dot_dec(bf: BfFmt, a: &BfVec, b: &BfVec) -> (Val, Option<DotGrid>) {
         // Ep: the exponent of the product of the common exponents.
         let ep = ca as i32 + cb as i32 - 2 * f.bias();
         // Not in the SDM: the adder drops the dot product when c is far above it,
-        // lead(c) - Ep >= 30 for h and 57 for d (official emulator, probe_mat.py of mncore-fpga
-        // WP36; tests/matrix_reference.rs). For f and g the result has c's precision, so the
-        // rule cannot show.
-        let drop = if f == HALF {
-            Some(ep + 30)
-        } else if f == DOUBLE {
-            Some(ep + 57)
-        } else {
-            None
+        // lead(c) - Ep >= 30 for h, 57 for d, 28 for f and 29 for g (official emulator,
+        // probe_mat.py of mncore-fpga WP36, tests/matrix_reference.rs and
+        // experiments/sdm-audit/repro/mau-matrix-drop-product). That is log2 of the number of
+        // products in a row (16, 4, 4, 8) plus c's mantissa bits (single for h) plus 3. f and g
+        // show it when the products would round c across a power of two.
+        let drop = match (f.man_bits, bf.m) {
+            (52, _) => ep + 57,
+            (23, 18) => ep + 29,
+            (23, _) => ep + 28,
+            _ => ep + 30,
         };
         Some(DotGrid { at: ep + 2 - low, drop })
     };
@@ -571,22 +572,20 @@ pub fn bf_dot_dec(bf: BfFmt, a: &BfVec, b: &BfVec) -> (Val, Option<DotGrid>) {
     let mut terms = [(false, 0u128, 0i32); 16];
     let mut n_terms = 0;
     for i in 0..n {
-        let (na, mut ea, ma) = a.el(i);
-        let (nb, mut eb, mb) = b.el(i);
+        let (na, ea, ma) = a.el(i);
+        let (nb, eb, mb) = b.el(i);
         let (ma, mb) = (ma as u128, mb as u128);
         let neg = na ^ nb;
         if ma == 0 || mb == 0 {
             continue;
         }
         // Half extended representation: an element with exponent field 0 has exponent
-        // "common - 6" (SDM 4.4).
+        // "common - 6" (SDM 4.4). For common exponents 1 to 5 it is negative and the emulator
+        // uses it as is (`hbfe` never makes such a block, but `hmwrite` of raw data does;
+        // experiments/sdm-audit/repro/mau-hm-ext-low-common).
         let ext = u32::from(ea == 0) + u32::from(eb == 0);
-        if ea == 0 {
-            ea = ca.saturating_sub(6);
-        }
-        if eb == 0 {
-            eb = cb.saturating_sub(6);
-        }
+        let ea = if ea == 0 { ca as i32 - 6 } else { ea as i32 };
+        let eb = if eb == 0 { cb as i32 - 6 } else { eb as i32 };
         let mut p = ma * mb;
         // SDM 4.5: before the products are added, a product with one (two) extended factors is
         // shifted right by 6 (12) bits and rounded, onto the grid of the products of
@@ -615,7 +614,7 @@ pub fn bf_dot_dec(bf: BfFmt, a: &BfVec, b: &BfVec) -> (Val, Option<DotGrid>) {
             }
         }
         // value = Ma * Mb * 2^(ea + eb - 2 bias - 2 (m - 1))
-        let e = ea as i32 + eb as i32 - 2 * f.bias() - 2 * (bf.m as i32 - 1) + ext_shift;
+        let e = ea + eb - 2 * f.bias() - 2 * (bf.m as i32 - 1) + ext_shift;
         terms[n_terms] = (neg, p, e);
         n_terms += 1;
     }
@@ -654,8 +653,8 @@ pub fn mat_fma(out: Fmt, dot: (Val, Option<DotGrid>), c: Val) -> u64 {
     let Some(g) = grid else {
         return encode(out, add_exact(dot, c));
     };
-    if let (Some(drop), Val::Fin { sig, exp, .. }) = (g.drop, c) {
-        if exp + 127 - sig.leading_zeros() as i32 >= drop {
+    if let Val::Fin { sig, exp, .. } = c {
+        if exp + 127 - sig.leading_zeros() as i32 >= g.drop {
             dot = Val::Zero { neg: false };
         }
     }

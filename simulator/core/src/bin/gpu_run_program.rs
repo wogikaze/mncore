@@ -1,6 +1,10 @@
 //! Runs a whole VSM program on the GPU and compares the final state with Sim.
 //!
-//! Usage: gpu_run_program [program.vsm] [--engine jit|program|lines] [--replay N]
+//! Usage: gpu_run_program [program.vsm ...] [--engine jit|program|lines] [--replay N]
+//!
+//! Several programs run one after another on one GPU context, so the kernels compile once; each
+//! is preceded by `== <path>`. Exit status: the largest of the programs' (0 match, 1 mismatch,
+//! 2 no GPU, 3 not lowerable).
 //!
 //! `program` (default) runs the whole program as one interpreter launch;
 //! `lines` launches one kernel per operation (`GPU_PROFILE=1` times them).
@@ -41,18 +45,41 @@ fn op_name(op: &GpuOp) -> &'static str {
 
 fn main() {
     let mut cli = std::env::args().skip(1);
-    let mut path = "benchmarks/mnist_train_step.vsm".to_string();
+    let mut paths = Vec::new();
     let mut replay: Option<u32> = None;
     let mut engine = "program".to_string();
     while let Some(arg) = cli.next() {
         match arg.as_str() {
             "--replay" => replay = Some(cli.next().and_then(|n| n.parse().ok()).unwrap_or(1)),
             "--engine" => engine = cli.next().expect("--engine jit|program|lines"),
-            other => path = other.to_string(),
+            other => paths.push(other.to_string()),
         }
     }
-    let source = std::fs::read_to_string(&path).expect("read");
-    let path_of_program = path.clone();
+    if paths.is_empty() {
+        paths.push("benchmarks/mnist_train_step.vsm".to_string());
+    }
+    let gpu = match Gpu::new() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            eprintln!("gpu unavailable: {error}");
+            std::process::exit(2);
+        }
+    };
+    let mut status = 0;
+    for path in &paths {
+        if paths.len() > 1 {
+            println!("== {path}");
+        }
+        status = status.max(run(&gpu, path, &engine, replay));
+    }
+    std::process::exit(status);
+}
+
+/// Runs one program on the GPU and on the CPU and compares the final states. Returns the exit
+/// status: 0 match, 1 mismatch, 3 not lowerable.
+fn run(gpu: &Gpu, path: &str, engine: &str, replay: Option<u32>) -> i32 {
+    let source = std::fs::read_to_string(path).expect("read");
+    let path_of_program = path.to_string();
     let program = vsm::parse(&source).expect("parse");
     let (debug_sets, gpu_program): (Vec<_>, Vec<_>) = program
         .iter()
@@ -65,7 +92,8 @@ fn main() {
         Ok(l) => l,
         Err(error) => {
             eprintln!("{error}");
-            std::process::exit(3);
+            println!("not lowered: {error}");
+            return 3;
         }
     };
     let (dram_longs, scratch_longs) = (lowered.dram_longs, lowered.scratch_longs);
@@ -74,13 +102,6 @@ fn main() {
         lowered.indirect
     );
 
-    let gpu = match Gpu::new() {
-        Ok(gpu) => gpu,
-        Err(error) => {
-            eprintln!("gpu unavailable: {error}");
-            std::process::exit(2);
-        }
-    };
     let state = gpu
         .allocate_state_with_mv(dram_longs, scratch_longs)
         .expect("allocate");
@@ -495,6 +516,7 @@ fn main() {
         }
     }
     if bad != 0 || mv_errors != 0 {
-        std::process::exit(1);
+        return 1;
     }
+    0
 }

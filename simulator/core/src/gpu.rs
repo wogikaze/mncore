@@ -1883,9 +1883,11 @@ pub fn mat_write_line_from_expr(expr: &Expr) -> Option<MatWriteLine> {
         Prec::H => HALF,
         _ => SINGLE,
     };
+    // A two-row half write reads eight halves per PE, or four rounded from singles.
+    let rounded = matches!(expr.srcs[0], Operand::Mem { rnd: true, .. } | Operand::Forward { rnd: true, .. });
     let per_pe = match prec {
         Prec::D => 1,
-        Prec::H if *wl == 4 => 8,
+        Prec::H if *wl == 4 && !rounded => 8,
         Prec::H => 4,
         _ => 2,
     };
@@ -1971,6 +1973,11 @@ pub fn mat_mau_line_from_expr(expr: &Expr, mask_state: MaskState) -> Option<MatM
         return None;
     };
     let x = mat_source(&expr.srcs[1], formats.x, formats.nx)?;
+    // The emulator stops on a pseudo-single product of an extended x. The CPU poisons the
+    // result and fails when it is used; the GPU has no deferred errors, so it rejects the line.
+    if prec == Prec::G && x.ext != 0 {
+        return None;
+    }
     let y = if kind_code == 0 {
         mat_source(&expr.srcs[2], formats.y, formats.ny)?
     } else {

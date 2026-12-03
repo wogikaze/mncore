@@ -2370,15 +2370,19 @@ impl Machine {
             )));
         };
         let two_rows = prec == Prec::H && *wl == 4;
+        // A two-row write of halves rounded from singles (`hmwrite $llm0r $llx0`) reads four
+        // halves per PE: row a gets them and row a + 1 gets zeros (official emulator).
+        let rounded = matches!(e.srcs[0], Operand::Mem { rnd: true, .. } | Operand::Forward { rnd: true, .. });
         let cfg = MwriteCfg {
             side: *y as usize,
             f: prec_fmt(prec),
             shape: mat_shape(prec),
             two_rows,
-            // Elements each PE supplies per cycle: d 1, f/g 2, h 4 (8 with two rows).
+            // Elements each PE supplies per cycle: d 1, f/g 2, h 4 (8 with two rows, unless
+            // rounded).
             per_pe: match prec {
                 Prec::D => 1,
-                Prec::H if two_rows => 8,
+                Prec::H if two_rows && !rounded => 8,
                 Prec::H => 4,
                 _ => 2,
             },
@@ -2488,6 +2492,14 @@ impl Machine {
                 e.text
             )));
         };
+        // The emulator has no pseudo-single product of an extended x: it stops with this
+        // message. Like other invalid inputs, the error only shows when the result is used
+        // (`step` poisons the output of a runtime error).
+        if prec == Prec::G && matches!(e.srcs[1], Operand::Mem { ext: true, .. } | Operand::Forward { ext: true, .. }) {
+            return Err(ExecError::Runtime(
+                "EXTA=1 and dmode=pseudo_single_word happens undefined behaviour".into(),
+            ));
+        }
         let (bf, fx, fy, fout) = match prec {
             Prec::D => (
                 float::BF_DOUBLE,
@@ -2856,10 +2868,15 @@ fn mwrite_mab<R: RawRead>(r: &R, src: &Operand, cfg: &MwriteCfg, mab: usize) -> 
             // The row of a two-row write is rounded down to even (the official emulator ignores
             // bit 0; the assembler accepts an odd row).
             let (row, words) = if cfg.two_rows {
-                // row a: halves 0..3 of each PE; row a+1: halves 4..7.
+                // row a: halves 0..3 of each PE; row a+1: halves 4..7, or zeros when each PE
+                // supplies only four.
                 let mut re = [0u64; 16];
                 for (j, v) in re.iter_mut().enumerate() {
-                    *v = elems[(j / 4) * 8 + k * 4 + j % 4];
+                    *v = match cfg.per_pe {
+                        8 => elems[(j / 4) * 8 + k * 4 + j % 4],
+                        _ if k == 0 => elems[j],
+                        _ => 0,
+                    };
                 }
                 (((cfg.addr & !1) + 2 * c) % rows + k, pack_row(&re, cfg.f.width()))
             } else {

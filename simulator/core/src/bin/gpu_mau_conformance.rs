@@ -586,6 +586,9 @@ fn forward_options(prec: &str, x: bool) -> &'static [char] {
         // so only list sources exercise it.
         ("h", true) => &[],
         ("h", false) => &['e'],
+        // The emulator stops on an extended x of `gm*` (the CPU fails when the result is used,
+        // the GPU does not lower it).
+        ("g", true) => &['r'],
         ("f" | "g", _) => &['e', 'r'],
         _ => &[],
     }
@@ -654,6 +657,12 @@ fn emit_matrix_mau(b: &mut Builder) {
                             };
                             b.emit(
                                 &format!("{opcode}/${side}/extended-bf"),
+                                &format!("{opcode} $l{side} {sources} {d}"),
+                            );
+                            b.bump("extended-bf");
+                            let sources = sources.replace("$lm4000v", "$lm4008v");
+                            b.emit(
+                                &format!("{opcode}/${side}/extended-bf-low-common"),
                                 &format!("{opcode} $l{side} {sources} {d}"),
                             );
                             b.bump("extended-bf");
@@ -741,7 +750,9 @@ fn emit_matrix_mau(b: &mut Builder) {
                         if kind == 0 {
                             // `e`/`r` change the element width, so use the
                             // long-long operands to supply every element.
-                            let xe = opts(&x4, false, true, false);
+                            // The emulator stops on an extended x of `gm*`;
+                            // extend only y there.
+                            let xe = if prec == "g" { x4.clone() } else { opts(&x4, false, true, false) };
                             let ye = opts(&y4, false, true, false);
                             if let Some(text) = option_line(
                                 &opcode, side, &xe, Some(&ye), &d, prec, "ext",
@@ -945,6 +956,7 @@ fn option_line(
     let x_ok = if what == "ext" {
         match prec {
             "h" => false,
+            "g" => !x.ends_with('e'),
             _ => true,
         }
     } else {
@@ -1067,7 +1079,9 @@ fn emit_matrix_write(b: &mut Builder) {
                         );
                         b.bump("ext");
                     }
-                    let rnd_ok = prec != "d" && !(prec == "h" && wl == 4);
+                    // `hmwrite $llm…r $ll…` reads four singles per PE: row a gets the halves and
+                    // row a + 1 zeros.
+                    let rnd_ok = prec != "d";
                     if rnd_ok {
                         let tok = opts(&src, false, false, true);
                         b.emit(
@@ -1255,6 +1269,14 @@ fn mem_words(rng: &mut Rng, len: usize) -> Vec<u32> {
             // dot products accept next to the common exponent.
             if block == 500 && (i % per_pe) % 8 == 0 {
                 w &= !(0x3f << 25);
+            }
+            // Block 501 (word 4008) is the same with the common exponent 3: the extended half
+            // then has the negative exponent 3 - 6, which the emulator uses as is.
+            if block == 501 {
+                w = block_word(rng, 3);
+                if (i % per_pe) % 8 == 0 {
+                    w &= !(0x3f << 25);
+                }
             }
             w
         })

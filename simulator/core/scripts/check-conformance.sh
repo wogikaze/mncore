@@ -2,7 +2,8 @@
 # Every conformance surface in one command. Any mismatch anywhere fails the run.
 #
 #   ./scripts/check-conformance.sh          # CPU vs official emulator + cargo test + reduced topologies
-#   ./scripts/check-conformance.sh --gpu    # adds the four GPU harnesses and the whole-program run
+#   ./scripts/check-conformance.sh --gpu    # adds the four GPU harnesses, the SDM audit reproducers
+#                                           # and the whole-program run
 #
 # The CPU-vs-official sweep is the guard that matters most: it covers every
 # checked-in problem and needs no GPU, so it also runs on CI. The GPU part is
@@ -15,7 +16,7 @@ with_gpu=0
 for arg in "$@"; do
     case "$arg" in
         --gpu) with_gpu=1 ;;
-        -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         *) echo "unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
@@ -62,6 +63,10 @@ if [ "$with_gpu" = 1 ]; then
     ./target/release/gpu_l1_conformance 3 || fail=1
     ./target/release/gpu_mau_conformance || fail=1
     ./target/release/gpu_mem_conformance || fail=1
+
+    # The fixed MAU/ALU reproducers of the SDM audit, with every engine.
+    step "GPU: SDM audit reproducers"
+    ./scripts/gpu-sdm-audit.sh || fail=1
 
     step "GPU: whole mnist_train_step program (interpreter, then JIT)"
     ./target/release/gpu_run_program benchmarks/mnist_train_step.vsm || fail=1

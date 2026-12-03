@@ -14,6 +14,7 @@ simulator/core/experiments/sdm-audit/run.sh
 
 `record.sh` はエミュレータの dump を `repro/<name>.dmp` に保存する。
 シミュレータを直した再現 VSM は `simulator/core/tests/sdm_audit.rs` の `FIXED` に加え、この dump と比べる回帰テストにする。
+`FIXED` のうち MAU と ALU の再現 VSM は、`simulator/core/scripts/gpu-sdm-audit.sh` が GPU バックエンドの3つの実行方式でも CPU と比べる。
 
 監査時点の出力（不一致数、または `difftest_file` が止まった理由）:
 
@@ -41,6 +42,7 @@ simulator/core/experiments/sdm-audit/run.sh
 | `l2-lbi-operand` | 2 / 2 | `$lbi` を L2BM 命令のオペランドに |
 | `mau-dv-drop-small-product` | 1 / 1 | c よりずっと小さい積を捨てる（倍精度） |
 | `mau-fm-output-r` | 6 / 8 | `fmmulr` |
+| `mau-fv-drop-single-output` | 1 / 4（修正時に追加） | 同上、単精度出力。比べるのは積の名目指数 |
 | `mau-fv-drop-small-product` | 1 / 1 | c よりずっと小さい積を捨てる（単精度） |
 | `mau-fv-output-r-flags` | 4 / 5 | 半精度2つを出すときのマスクフラグ |
 | `mau-gm-input-e-error` | エミュレータがエラー | `gmmul` の入力に `e` |
@@ -52,6 +54,7 @@ simulator/core/experiments/sdm-audit/run.sh
 | `mau-hmwrite-row-9` | シミュレータがパニック | 同上（行 9） |
 | `mau-hv-adder-grid` | 1 / 1 | `hvfmar` の加算器の格子 |
 | `mau-input-e-product` | 2 / 2 | 乗算ポートの `e` |
+| `mau-matrix-drop-product` | 2 / 64（修正時に追加） | `dmfma` / `fmfma` / `gmfma` / `hmfma` で y よりずっと小さい内積を捨てる |
 | `mau-mwrite-e-signed-zero` | 1 / 2 | 行列レジスタ書き込みの `e` で符号つきゼロ |
 | `mau-mwrite-r-no-normalize` | 1 / 8 | `hmwrite` の `r` が正規化しない |
 | `mv-indirect-nd0` | 64 / 64 | `nd0` |

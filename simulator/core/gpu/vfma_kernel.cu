@@ -2456,9 +2456,11 @@ __device__ __forceinline__ Val bf_dot_dev(
     *has_grid = 1;
     int ep = (int)ca + (int)cb - 2 * bias;
     *grid = ep + 2 - low;
-    // float::bf_dot: the dot product is dropped when lead(c) - Ep >= 30 (h) or 57 (d).
+    // float::bf_dot: the dot product is dropped when lead(c) - Ep >= 30 (h), 57 (d),
+    // 28 (f) or 29 (g).
     if (f.exp_bits == 6) *drop = ep + 30;
     else if (f.exp_bits == 11) *drop = ep + 57;
+    else *drop = ep + (bf_m == 18 ? 29 : 28);
     // Terms are kept at their element index (no compaction), so every array
     // index is a constant after unrolling and nothing goes to local memory.
     bool valid[16];
@@ -2481,8 +2483,9 @@ __device__ __forceinline__ Val bf_dot_dev(
         unsigned ea = (unsigned)((a[i] >> f.man_bits) & emax);
         unsigned eb = (unsigned)((b[i] >> f.man_bits) & emax);
         int ext = (ea == 0) + (eb == 0);
-        if (ea == 0) ea = ca > 6 ? ca - 6 : 0;
-        if (eb == 0) eb = cb > 6 ? cb - 6 : 0;
+        // An extended element has exponent "common - 6", negative for common 1..5.
+        int ea_i = (ea == 0) ? (int)ca - 6 : (int)ea;
+        int eb_i = (eb == 0) ? (int)cb - 6 : (int)eb;
         unsigned __int128 p = (unsigned __int128)ma * (unsigned __int128)mb;
         // A half product with extended factors is shifted right by 6 (12) and
         // rounded with the emulator's measured rule before the sum
@@ -2505,7 +2508,7 @@ __device__ __forceinline__ Val bf_dot_dev(
         valid[i] = true;
         negs[i] = (((a[i] ^ b[i]) >> (width(f) - 1)) & 1) != 0;
         terms[i] = p;
-        exps[i] = (int)ea + (int)eb - 2 * bias - 2 * (bf_m - 1) + ext_shift;
+        exps[i] = ea_i + eb_i - 2 * bias - 2 * (bf_m - 1) + ext_shift;
         if (count == 0 || exps[i] < min_e) min_e = exps[i];
         ++count;
     }
@@ -2557,11 +2560,14 @@ __device__ __forceinline__ void mat_write_line_body(
     int mab = idx >> 2;
     int c = idx & 3;
     Fmt f = mau_fmt(d.prec);
+    bool two_rows = d.prec == 3 && d.wl == 4;
+    // A two-row write of halves rounded from singles (`hmwrite $llm0r $llx0`)
+    // reads four per PE: row a gets them and row a + 1 gets zeros.
+    bool two_rows_rounded = two_rows && d.src.rnd != 0;
     int per_pe;
     if (d.prec == 0) per_pe = 1;
-    else if (d.prec == 3) per_pe = (d.wl == 4) ? 8 : 4;
+    else if (d.prec == 3) per_pe = (two_rows && !two_rows_rounded) ? 8 : 4;
     else per_pe = 2;
-    bool two_rows = d.prec == 3 && d.wl == 4;
     unsigned long long elems[32] = {0};
     for (int p = 0; p < 4; ++p) {
         unsigned long long e[16];
@@ -2589,7 +2595,9 @@ __device__ __forceinline__ void mat_write_line_body(
             ? (int)((((d.addr & ~1u) + 2 * (unsigned)c) % 16u) + (unsigned)k)
             : (int)((d.addr + (unsigned)c) % (unsigned)rows);
         unsigned long long row_elems[16];
-        if (two_rows) {
+        if (two_rows_rounded) {
+            for (int j = 0; j < 16; ++j) row_elems[j] = (k == 0) ? elems[j] : 0;
+        } else if (two_rows) {
             for (int j = 0; j < 16; ++j) {
                 row_elems[j] = elems[(j / 4) * 8 + k * 4 + j % 4];
             }
